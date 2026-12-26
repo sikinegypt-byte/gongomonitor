@@ -9,7 +9,6 @@ try {
   dns.setDefaultResultOrder('ipv4first');
   customDnsResolver.setServers(['8.8.8.8', '1.1.1.1', '168.126.63.1']);
 } catch {
-
 }
 
 function resilientLookup(hostname, options, callback) {
@@ -97,7 +96,6 @@ function getEucKrEncodeMap() {
           eucKrEncodeMap.set(ch, [b1, b2]);
         }
       } catch {
-
       }
     }
   }
@@ -181,7 +179,6 @@ export function detectKoreanCharset(buffer, contentType = '') {
   const eucScore = scoreKoreanText(eucText);
 
   if (wantsEucKr) {
-
     if (utf8Bad === 0 && utf8Hangul > 0 && utf8Score > eucScore) {
       return 'utf-8';
     }
@@ -357,7 +354,6 @@ export async function fetchPage(url, options = {}) {
             continue;
           }
         } catch {
-
         }
       }
     }

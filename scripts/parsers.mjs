@@ -298,7 +298,6 @@ function parseRowHeuristically(row, colMap, options) {
     /^[\d,]+$/.test(titleCell.text) ||
     (normalizeDate(titleCell.text) && titleCell.text.length <= 12)
   ) {
-
     titleCell =
       cells.find(
         (c) =>
@@ -368,7 +367,6 @@ function parseRowHeuristically(row, colMap, options) {
           host = host || parsedBase.host;
           protocol = protocol || parsedBase.protocol.replace(':', '');
         } catch {
-
         }
       }
       if (host) {
@@ -501,7 +499,6 @@ function parseNoticeListFallback(html, options = {}) {
             host = host || parsedBase.host;
             protocol = protocol || parsedBase.protocol.replace(':', '');
           } catch {
-
           }
         }
         if (host) {
