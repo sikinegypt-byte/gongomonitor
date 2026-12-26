@@ -285,23 +285,23 @@
     const todayTotal = scoped.filter((n) => n.date === todayKst).length;
     const savedInScope = scoped.filter((n) => state.bookmarks.has(n.id)).length;
     const sources = state.data?.sources || [];
-    const okCount = sources.filter((s) => s.status === 'ok').length;
+    const activeCount = sources.filter((s) => s.status !== 'error').length;
 
     els.statTotal.textContent = scoped.length.toLocaleString('ko-KR');
     els.statToday.textContent = todayTotal.toLocaleString('ko-KR');
     els.statTodayDate.textContent = `${todayKst} (KST)`;
-    els.statSources.textContent = sources.length > 0 ? `${okCount}/${sources.length}` : '-';
+    els.statSources.textContent = sources.length > 0 ? `${activeCount}/${sources.length}` : '-';
     els.statBookmarks.textContent = state.bookmarks.size.toLocaleString('ko-KR');
 
     els.tabAllCount.textContent = scoped.length.toLocaleString('ko-KR');
     els.tabBookmarksCount.textContent = savedInScope.toLocaleString('ko-KR');
 
-    els.sourceHealthChip.textContent = `${okCount}/${sources.length}`;
+    els.sourceHealthChip.textContent = `${activeCount}/${sources.length}`;
     els.updatedAtText.textContent = state.data?.updatedAtKst
       ? `최근 수집 ${state.data.updatedAtKst}`
       : '아직 수집 기록 없음';
 
-    if (okCount === 0 && sources.length > 0) {
+    if (activeCount === 0 && sources.length > 0) {
       els.syncBadge.classList.add('is-warn');
     } else {
       els.syncBadge.classList.remove('is-warn');
@@ -374,30 +374,33 @@
   }
 
   const SOURCE_STATUS = {
-    ok: { label: '정상', dot: 'is-ok' },
-    partial: { label: '일부 수집', dot: 'is-partial' },
-    eum: { label: '연계 수집', dot: 'is-error' },
-    error: { label: '수집 실패', dot: 'is-error' },
+    ok: { label: '직접 수집', dot: 'is-ok', note: '' },
+    partial: { label: '최신 목록', dot: 'is-partial', note: '최신 공고 목록 중심으로 수집 중' },
+    eum: { label: '토지이음 연계', dot: 'is-eum', note: '토지이음 연계로 고시·공고를 보완 수집 중' },
+    error: { label: '점검 중', dot: 'is-error', note: '일시 점검 중 · 다음 회차에 자동 재수집' },
   };
 
   function renderSourcesGrid() {
     const allSources = state.data?.sources || [];
-    const okTotal = allSources.filter((s) => s.status === 'ok').length;
-    const errTotal = allSources.length - okTotal;
+    const directTotal = allSources.filter((s) => s.status === 'ok' || s.status === 'partial').length;
+    const eumTotal = allSources.filter((s) => s.status === 'eum').length;
+    const errTotal = allSources.filter((s) => s.status === 'error').length;
 
     els.sourceStatusTabs.querySelectorAll('[data-sstatus]').forEach((btn) => {
       const k = btn.dataset.sstatus;
       btn.classList.toggle('is-active', state.sourceStatusFilter === k);
       if (k === 'ALL') btn.textContent = `전체 ${allSources.length}`;
-      else if (k === 'ok') btn.textContent = `정상 ${okTotal}`;
-      else if (k === 'error') btn.textContent = `확인 필요 ${errTotal}`;
+      else if (k === 'direct') btn.textContent = `직접 수집 ${directTotal}`;
+      else if (k === 'eum') btn.textContent = `토지이음 연계 ${eumTotal}`;
+      else if (k === 'error') btn.textContent = `점검 중 ${errTotal}`;
     });
 
     const sq = state.sourceSearch.trim().toLowerCase();
     const filtered = allSources.filter((s) => {
       if (state.sourceRegionFilter !== 'ALL' && s.region !== state.sourceRegionFilter) return false;
-      if (state.sourceStatusFilter === 'ok' && s.status !== 'ok') return false;
-      if (state.sourceStatusFilter === 'error' && s.status === 'ok') return false;
+      if (state.sourceStatusFilter === 'direct' && s.status !== 'ok' && s.status !== 'partial') return false;
+      if (state.sourceStatusFilter === 'eum' && s.status !== 'eum') return false;
+      if (state.sourceStatusFilter === 'error' && s.status !== 'error') return false;
       if (sq && !`${s.region} ${s.name}`.toLowerCase().includes(sq)) return false;
       return true;
     });
@@ -410,7 +413,7 @@
     els.sourcesGrid.innerHTML = filtered
       .map((s) => {
         const status = SOURCE_STATUS[s.status] || SOURCE_STATUS.error;
-        const reason = String(s.error || '').split(' | ')[0];
+        const noteClass = s.status === 'error' ? 'source-err-msg' : 'source-note-msg';
         return `
           <div class="source-item" data-source-id="${escapeHtml(s.id)}">
             <div class="source-item-top">
@@ -431,7 +434,7 @@
               <span>수집 ${s.count}건</span>
               <span>${status.label}</span>
             </div>
-            ${reason ? `<div class="source-err-msg" title="${escapeHtml(s.error)}">${escapeHtml(reason)}</div>` : ''}
+            ${status.note ? `<div class="${noteClass}">${escapeHtml(status.note)}</div>` : ''}
           </div>
         `;
       })

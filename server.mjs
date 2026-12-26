@@ -62,7 +62,7 @@ function buildPublicBuffers(rawBuffer) {
         }
       : undefined;
     const sources = Array.isArray(parsed.sources)
-      ? parsed.sources.map(({ matchedCount, ...rest }) => rest)
+      ? parsed.sources.map(({ matchedCount, error, searchChecked, ...rest }) => rest)
       : [];
     const notices = Array.isArray(parsed.notices)
       ? parsed.notices.map(({ matchedKeywords, viaKeywords, ...rest }) => rest)

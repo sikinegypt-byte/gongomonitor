@@ -412,6 +412,10 @@ select {
   background: #d97706;
 }
 
+.status-dot.is-eum {
+  background: #2563eb;
+}
+
 .status-dot.is-error {
   background: var(--err);
 }
@@ -439,6 +443,14 @@ select {
 .source-meta .has-match {
   color: var(--accent);
   font-weight: 700;
+}
+
+.source-note-msg {
+  font-size: 11px;
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .source-err-msg {
