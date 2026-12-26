@@ -22,9 +22,11 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
 };
 
 const ALLOWED_STATIC_FILES = new Set(['/index.html', '/styles.css', '/app.js']);
+const FONT_FILE_RE = /^\/lib\/pretendard\/(?:pretendard-gov\.css|LICENSE\.txt|woff2-dynamic-subset\/[\w.-]+\.woff2)$/;
 
 let liveSnapshot = {
   source: 'none',
@@ -349,7 +351,8 @@ const server = http.createServer(async (req, res) => {
       pathname = '/index.html';
     }
 
-    if (!ALLOWED_STATIC_FILES.has(pathname)) {
+    const isFont = FONT_FILE_RE.test(pathname);
+    if (!ALLOWED_STATIC_FILES.has(pathname) && !isFont) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not Found');
       return;
@@ -360,13 +363,13 @@ const server = http.createServer(async (req, res) => {
     const ext = path.extname(filePath).toLowerCase();
     const headers = {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': 'no-cache, must-revalidate',
+      'Cache-Control': ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate',
       'X-Content-Type-Options': 'nosniff',
       Vary: 'Accept-Encoding',
     };
 
     const acceptEncoding = String(req.headers['accept-encoding'] || '');
-    if (acceptEncoding.includes('gzip') && data.length > 1024) {
+    if (acceptEncoding.includes('gzip') && data.length > 1024 && ext !== '.woff2') {
       const gz = zlib.gzipSync(data, { level: 6 });
       headers['Content-Encoding'] = 'gzip';
       res.writeHead(200, headers);

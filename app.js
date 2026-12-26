@@ -21,58 +21,35 @@
   const STORAGE_BOOKMARKS = 'gosi_monitor_bookmarks_v1';
   const PAGE_SIZE = 60;
 
+  // 공고 제목에 든 낱말로 종류를 가른다. 위에서부터 먼저 맞는 것.
+  const KINDS = [
+    { id: 'comp', name: '보상', re: /보상|분묘|토지수용|\d수용\d|확보사업/, icon: '<path d="M4 19V9l8-5 8 5v10z"/><path d="M9 19v-6h6v6"/>' },
+    { id: 'water', name: '물길', re: /하천|하수|수면|상수도/, icon: '<path d="M3 9c3-3 6 3 9 0s6-3 9 0M3 15c3-3 6 3 9 0s6-3 9 0"/>' },
+    { id: 'plan', name: '도시계획', re: /도시|지구단위|개발행위|산업단지|용도지역|토지구획/, icon: '<path d="M4 20V8h6v12M10 20V4h10v16M3 20h18M14 8.5h2M14 12.5h2"/>' },
+    { id: 'road', name: '도로', re: /도로(?!명)|주차장/, icon: '<path d="M8 4L4 20M16 4l4 16M12 5v3M12 11v3M12 17v3"/>' },
+    { id: 'etc', name: '그 밖', re: /(?:)/, icon: '<path d="M6 4h12v16H6zM9 9h6M9 13h6"/>' },
+  ];
+  const ICON_MARK = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg>';
+  const ICON_OPEN = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+
   const state = {
     data: null,
-    mode: 'all',
-    region: 'ALL',
-    municipalityId: 'ALL',
-    periodDays: 'ALL',
+    notices: [],
+    place: 'ALL', // 'ALL' · 'MARKS' · 'R:시도' · 지자체 id
+    openRegion: '',
+    kind: 'all',
     search: '',
-    sort: 'date-desc',
-    includeMetro: true,
     bookmarks: loadStoredBookmarks(),
     visibleCount: PAGE_SIZE,
-    sourceStatusFilter: 'ALL',
-    sourceRegionFilter: 'ALL',
-    sourceSearch: '',
   };
 
-  const els = {
-    syncBadge: document.getElementById('syncBadge'),
-    updatedAtText: document.getElementById('updatedAtText'),
-    sourceHealthChip: document.getElementById('sourceHealthChip'),
-    toggleSourcesBtn: document.getElementById('toggleSourcesBtn'),
-    closeSourcesBtn: document.getElementById('closeSourcesBtn'),
-    sourcesPanel: document.getElementById('sourcesPanel'),
-    sourceStatusTabs: document.getElementById('sourceStatusTabs'),
-    sourceRegionSelect: document.getElementById('sourceRegionSelect'),
-    sourceSearchInput: document.getElementById('sourceSearchInput'),
-    sourcesGrid: document.getElementById('sourcesGrid'),
-    exportCsvBtn: document.getElementById('exportCsvBtn'),
-    statSources: document.getElementById('statSources'),
-    statToday: document.getElementById('statToday'),
-    statTodayDate: document.getElementById('statTodayDate'),
-    statTotal: document.getElementById('statTotal'),
-    statBookmarks: document.getElementById('statBookmarks'),
-    tabAllCount: document.getElementById('tabAllCount'),
-    tabBookmarksCount: document.getElementById('tabBookmarksCount'),
-    includeMetroCheckbox: document.getElementById('includeMetroCheckbox'),
-    regionPills: document.getElementById('regionPills'),
-    municipalitySelect: document.getElementById('municipalitySelect'),
-    periodSelect: document.getElementById('periodSelect'),
-    searchInput: document.getElementById('searchInput'),
-    sortSelect: document.getElementById('sortSelect'),
-    resultsSummary: document.getElementById('resultsSummary'),
-    noticeTableBody: document.getElementById('noticeTableBody'),
-    noticeCardList: document.getElementById('noticeCardList'),
-    emptyState: document.getElementById('emptyState'),
-    emptyTitle: document.getElementById('emptyTitle'),
-    emptyDesc: document.getElementById('emptyDesc'),
-    clearFiltersBtn: document.getElementById('clearFiltersBtn'),
-    loadMoreWrap: document.getElementById('loadMoreWrap'),
-    loadMoreBtn: document.getElementById('loadMoreBtn'),
-    footerMeta: document.getElementById('footerMeta'),
-  };
+  const els = {};
+  for (const id of [
+    'searchInput', 'placeSelect', 'placeList', 'updatedAtText', 'placeName', 'placeCount', 'boardLink',
+    'placeNote', 'kindChips', 'exportCsvBtn', 'noticeList', 'emptyState', 'emptyTitle', 'emptyBtn', 'loadMoreBtn',
+  ]) {
+    els[id] = document.getElementById(id);
+  }
 
   function loadStoredBookmarks() {
     try {
@@ -108,13 +85,6 @@
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
-  function getRegions() {
-    if (Array.isArray(state.data?.regions) && state.data.regions.length > 0) {
-      return state.data.regions;
-    }
-    return DEFAULT_REGIONS;
-  }
-
   function foldText(text) {
     return String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
   }
@@ -140,12 +110,6 @@
       .split(re)
       .map((part, idx) => (idx % 2 === 1 ? `<mark>${escapeHtml(part)}</mark>` : escapeHtml(part)))
       .join('');
-  }
-
-  function isNewNotice(notice) {
-    if (!notice.firstSeenAt) return false;
-    const diffMs = Date.now() - Date.parse(notice.firstSeenAt);
-    return Number.isFinite(diffMs) && diffMs >= 0 && diffMs <= 48 * 3600 * 1000;
   }
 
   function getTodayKst() {
@@ -201,380 +165,260 @@
     return HEADER_TITLE_WORDS.has(w);
   }
 
-  function getScopedNotices() {
-    if (!state.data?.notices) return [];
-    return state.data.notices
-      .filter((n) => {
-        if (!state.includeMetro && n.tier === 'metro') return false;
-        const t = String(n.title || '').trim();
-        if (!t || isHeaderTitle(t)) return false;
-        if (/^\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}$/.test(t)) return false;
-        if (HTML_GARBAGE_RE.test(t)) return false;
-        if (MOJIBAKE_RE.test(t) || MOJIBAKE_RE.test(n.noticeNo || '')) return false;
-        if (n.department && t === String(n.department).trim() && t.length <= 12) return false;
-        return true;
+  function isReadable(n) {
+    const t = String(n.title || '').trim();
+    if (!t || isHeaderTitle(t)) return false;
+    if (/^\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}$/.test(t)) return false;
+    if (HTML_GARBAGE_RE.test(t)) return false;
+    if (MOJIBAKE_RE.test(t) || MOJIBAKE_RE.test(n.noticeNo || '')) return false;
+    if (n.department && t === String(n.department).trim() && t.length <= 12) return false;
+    return true;
+  }
+
+  function prepareNotices(list) {
+    return (Array.isArray(list) ? list : [])
+      .filter(isReadable)
+      .map((n) => {
+        const dept = String(n.department || '').trim();
+        const department = dept === String(n.title).trim() || dept.length > 35 ? '' : dept;
+        return {
+          ...n,
+          department,
+          url: normalizeNoticeUrl(n.url, n.municipalityId),
+          kind: KINDS.find((k) => k.re.test(n.title)).id,
+          hay: foldText(`${n.region} ${n.municipality} ${n.noticeNo} ${n.title} ${department}`),
+        };
       })
-      .map((n) => ({
-        ...n,
-        department:
-          n.department && (String(n.department).trim() === String(n.title || '').trim() || String(n.department).length > 35)
-            ? ''
-            : n.department,
-        url: normalizeNoticeUrl(n.url, n.municipalityId),
-      }));
+      .sort(
+        (a, b) =>
+          (b.date || '').localeCompare(a.date || '') || (b.firstSeenAt || '').localeCompare(a.firstSeenAt || '')
+      );
   }
 
-  function getFilteredNotices() {
-    const scoped = getScopedNotices();
-    const nowMs = Date.now();
-    const searchGroups = parseSearchGroups(state.search);
+  const getSources = () => state.data?.sources || [];
+  const getSource = (id) => getSources().find((s) => s.id === id);
 
-    const filtered = scoped.filter((n) => {
-      if (state.mode === 'bookmarks' && !state.bookmarks.has(n.id)) return false;
-
-      if (state.region !== 'ALL' && n.region !== state.region) return false;
-      if (state.municipalityId !== 'ALL' && n.municipalityId !== state.municipalityId) return false;
-
-      if (state.periodDays !== 'ALL') {
-        const days = Number(state.periodDays);
-        if (days === 1) {
-          if (n.date !== getTodayKst()) return false;
-        } else if (n.date) {
-          const ts = Date.parse(n.date);
-          if (Number.isFinite(ts) && nowMs - ts > days * 86400 * 1000) return false;
-        }
-      }
-
-      if (searchGroups.length > 0) {
-        const hay = foldText(`${n.region} ${n.municipality} ${n.noticeNo} ${n.title} ${n.department}`);
-        const via = (n.viaKeywords || []).map(foldText);
-        const hit = searchGroups.some((tokens) =>
-          tokens.every((tok) => {
-            const needle = foldText(tok);
-            return hay.includes(needle) || via.some((v) => v.includes(needle));
-          })
-        );
-        if (!hit) return false;
-      }
-
-      return true;
-    });
-
-    filtered.sort((a, b) => {
-      if (state.sort === 'date-asc') {
-        return (a.date || '').localeCompare(b.date || '');
-      }
-      if (state.sort === 'muni') {
-        const r = (a.region || '').localeCompare(b.region || '', 'ko');
-        if (r !== 0) return r;
-        const m = (a.municipality || '').localeCompare(b.municipality || '', 'ko');
-        if (m !== 0) return m;
-        return (b.date || '').localeCompare(a.date || '');
-      }
-      const d = (b.date || '').localeCompare(a.date || '');
-      if (d !== 0) return d;
-      return (b.firstSeenAt || '').localeCompare(a.firstSeenAt || '');
-    });
-
-    return filtered;
+  function getRegions() {
+    const listed = Array.isArray(state.data?.regions) && state.data.regions.length > 0 ? state.data.regions : DEFAULT_REGIONS;
+    return listed.filter((r) => getSources().some((s) => s.region === r));
   }
 
-  function renderStatsAndTabs() {
-    const scoped = getScopedNotices();
-    const todayKst = getTodayKst();
-    const todayTotal = scoped.filter((n) => n.date === todayKst).length;
-    const savedInScope = scoped.filter((n) => state.bookmarks.has(n.id)).length;
-    const sources = state.data?.sources || [];
-    const activeCount = sources.filter((s) => s.status !== 'error').length;
-
-    els.statTotal.textContent = scoped.length.toLocaleString('ko-KR');
-    els.statToday.textContent = todayTotal.toLocaleString('ko-KR');
-    els.statTodayDate.textContent = `${todayKst} (KST)`;
-    els.statSources.textContent = sources.length > 0 ? `${activeCount}/${sources.length}` : '-';
-    els.statBookmarks.textContent = state.bookmarks.size.toLocaleString('ko-KR');
-
-    els.tabAllCount.textContent = scoped.length.toLocaleString('ko-KR');
-    els.tabBookmarksCount.textContent = savedInScope.toLocaleString('ko-KR');
-
-    els.sourceHealthChip.textContent = `${activeCount}/${sources.length}`;
-    els.updatedAtText.textContent = state.data?.updatedAtKst
-      ? `최근 수집 ${state.data.updatedAtKst}`
-      : '아직 수집 기록 없음';
-
-    if (activeCount === 0 && sources.length > 0) {
-      els.syncBadge.classList.add('is-warn');
-    } else {
-      els.syncBadge.classList.remove('is-warn');
-    }
+  // '충남 천안시' → '천안시'
+  function shortName(source) {
+    const name = String(source.name || '');
+    return name.startsWith(`${source.region} `) ? name.slice(source.region.length + 1) : name;
   }
 
-  function renderRegionPills() {
-    const regions = getRegions();
-    const scoped = getScopedNotices();
-    const countByRegion = new Map();
-    let totalCount = 0;
-
-    for (const n of scoped) {
-      const relevant = state.mode === 'bookmarks' ? state.bookmarks.has(n.id) : true;
-      if (relevant) {
-        totalCount++;
-        countByRegion.set(n.region, (countByRegion.get(n.region) || 0) + 1);
-      }
-    }
-
-    const pills = [
-      `<button type="button" class="pill ${state.region === 'ALL' ? 'is-active' : ''}" data-region="ALL">전국 <span class="pill-count">${totalCount}</span></button>`,
-      ...regions.map((reg) => {
-        const cnt = countByRegion.get(reg) || 0;
-        const active = state.region === reg ? 'is-active' : '';
-        const dim = cnt === 0 ? 'is-zero' : '';
-        return `<button type="button" class="pill ${active} ${dim}" data-region="${escapeHtml(
-          reg
-        )}">${escapeHtml(reg)}${cnt > 0 ? ` <span class="pill-count">${cnt}</span>` : ''}</button>`;
-      }),
-    ];
-    els.regionPills.innerHTML = pills.join('');
+  // 공고번호 앞에 되풀이되는 지자체 이름을 뗀다: '천안시 서북구 공고 제2026-1호' → '서북구 공고 제2026-1호'
+  function shortNo(n) {
+    const words = String(n.noticeNo || '').trim().split(/\s+/);
+    const own = String(n.municipality || '').split(' ').pop();
+    const at = words.indexOf(own);
+    return (at >= 0 && at < words.length - 1 ? words.slice(at + 1) : words).join(' ');
   }
 
-  function renderMunicipalitySelect() {
-    const sources = (state.data?.sources || []).filter(
-      (s) => state.includeMetro || s.tier !== 'metro'
+  function placeLabel() {
+    if (state.place === 'ALL') return '전국';
+    if (state.place === 'MARKS') return '북마크';
+    if (state.place.startsWith('R:')) return state.place.slice(2);
+    const s = getSource(state.place);
+    if (!s) return '전국';
+    // 북구·고성군처럼 여러 시·도에 있는 이름은 시·도까지 적는다.
+    const twin = getSources().some((o) => o.id !== s.id && shortName(o) === shortName(s));
+    return twin ? s.name : shortName(s);
+  }
+
+  function isInPlace(n) {
+    if (state.place === 'ALL') return true;
+    if (state.place === 'MARKS') return state.bookmarks.has(n.id);
+    if (state.place.startsWith('R:')) return n.region === state.place.slice(2);
+    return n.municipalityId === state.place;
+  }
+
+  function getPlaceNotices() {
+    const groups = parseSearchGroups(state.search).map((g) => g.map(foldText));
+    return state.notices.filter(
+      (n) => isInPlace(n) && (groups.length === 0 || groups.some((g) => g.every((w) => n.hay.includes(w))))
     );
-    const filteredSources =
-      state.region === 'ALL' ? sources : sources.filter((s) => s.region === state.region);
-
-    const currentVal = state.municipalityId;
-    const options = [
-      `<option value="ALL">${
-        state.region === 'ALL' ? '전국 지자체' : `${escapeHtml(state.region)} 전체`
-      } (${filteredSources.length}곳)</option>`,
-      ...filteredSources.map((s) => {
-        const prefix = state.region === 'ALL' ? `[${s.region}] ` : '';
-        return `<option value="${escapeHtml(s.id)}">${escapeHtml(prefix + s.name)}</option>`;
-      }),
-    ];
-    els.municipalitySelect.innerHTML = options.join('');
-
-    if (filteredSources.some((s) => s.id === currentVal)) {
-      els.municipalitySelect.value = currentVal;
-    } else {
-      state.municipalityId = 'ALL';
-      els.municipalitySelect.value = 'ALL';
-    }
   }
 
-  function renderSourceRegionOptions() {
-    const regions = getRegions();
-    const current = state.sourceRegionFilter;
-    els.sourceRegionSelect.innerHTML = [
-      '<option value="ALL">전국 17개 시·도</option>',
-      ...regions.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`),
-    ].join('');
-    els.sourceRegionSelect.value = regions.includes(current) ? current : 'ALL';
+  function getVisibleNotices() {
+    const list = getPlaceNotices();
+    return state.kind === 'all' ? list : list.filter((n) => n.kind === state.kind);
   }
 
-  const SOURCE_STATUS = {
-    ok: { label: '직접 수집', dot: 'is-ok', note: '' },
-    partial: { label: '최신 목록', dot: 'is-partial', note: '최신 공고 목록 중심으로 수집 중' },
-    eum: { label: '토지이음 연계', dot: 'is-eum', note: '토지이음 연계로 고시·공고를 보완 수집 중' },
-    error: { label: '점검 중', dot: 'is-error', note: '일시 점검 중 · 다음 회차에 자동 재수집' },
-  };
+  const num = (n) => n.toLocaleString('ko-KR');
 
-  function renderSourcesGrid() {
-    const allSources = state.data?.sources || [];
-    const directTotal = allSources.filter((s) => s.status === 'ok' || s.status === 'partial').length;
-    const eumTotal = allSources.filter((s) => s.status === 'eum').length;
-    const errTotal = allSources.filter((s) => s.status === 'error').length;
-
-    els.sourceStatusTabs.querySelectorAll('[data-sstatus]').forEach((btn) => {
-      const k = btn.dataset.sstatus;
-      btn.classList.toggle('is-active', state.sourceStatusFilter === k);
-      if (k === 'ALL') btn.textContent = `전체 ${allSources.length}`;
-      else if (k === 'direct') btn.textContent = `직접 수집 ${directTotal}`;
-      else if (k === 'eum') btn.textContent = `토지이음 연계 ${eumTotal}`;
-      else if (k === 'error') btn.textContent = `점검 중 ${errTotal}`;
-    });
-
-    const sq = state.sourceSearch.trim().toLowerCase();
-    const filtered = allSources.filter((s) => {
-      if (state.sourceRegionFilter !== 'ALL' && s.region !== state.sourceRegionFilter) return false;
-      if (state.sourceStatusFilter === 'direct' && s.status !== 'ok' && s.status !== 'partial') return false;
-      if (state.sourceStatusFilter === 'eum' && s.status !== 'eum') return false;
-      if (state.sourceStatusFilter === 'error' && s.status !== 'error') return false;
-      if (sq && !`${s.region} ${s.name}`.toLowerCase().includes(sq)) return false;
-      return true;
-    });
-
-    if (filtered.length === 0) {
-      els.sourcesGrid.innerHTML = '<p class="sources-empty">조건에 맞는 지자체가 없습니다.</p>';
-      return;
+  function renderPlaces() {
+    const byRegion = new Map();
+    const byMuni = new Map();
+    for (const n of state.notices) {
+      byRegion.set(n.region, (byRegion.get(n.region) || 0) + 1);
+      byMuni.set(n.municipalityId, (byMuni.get(n.municipalityId) || 0) + 1);
     }
+    const words = parseSearchGroups(state.search).flat().map(foldText);
+    const button = (id, name, count, { cls = '', attr = '', icon = '', check = false } = {}) => {
+      const on = state.place === id;
+      return `<button type="button" class="place ${cls} ${on ? 'is-on' : ''}" data-place="${escapeHtml(id)}" ${
+        on ? 'aria-current="true"' : ''
+      } ${attr}><span class="place-name">${icon}${escapeHtml(name)}</span><span class="count ${
+        check ? 'is-check' : ''
+      }">${check ? '직접 확인' : num(count)}</span></button>`;
+    };
+    const muniButton = (s, name) =>
+      button(s.id, name, byMuni.get(s.id) || 0, { cls: 'place-in', check: s.status === 'error' });
 
-    els.sourcesGrid.innerHTML = filtered
-      .map((s) => {
-        const status = SOURCE_STATUS[s.status] || SOURCE_STATUS.error;
-        const noteClass = s.status === 'error' ? 'source-err-msg' : 'source-note-msg';
-        return `
-          <div class="source-item" data-source-id="${escapeHtml(s.id)}">
-            <div class="source-item-top">
-              <span class="source-name">
-                <span class="status-dot ${status.dot}"></span>
-                <span class="source-reg-tag">${escapeHtml(s.region)}</span>
-                ${escapeHtml(s.name)}
-              </span>
-              <a
-                class="source-ext"
-                href="${escapeHtml(s.endpoint || s.homepage)}"
-                target="_blank"
-                rel="noopener noreferrer"
-                onclick="event.stopPropagation()"
-              >원본 ↗</a>
-            </div>
-            <div class="source-meta">
-              <span>수집 ${s.count}건</span>
-              <span>${status.label}</span>
-            </div>
-            ${status.note ? `<div class="${noteClass}">${escapeHtml(status.note)}</div>` : ''}
-          </div>
-        `;
-      })
+    const found = words.length
+      ? getSources().filter((s) => words.some((w) => foldText(s.name).includes(w)))
+      : [];
+
+    const top = els.placeList.scrollTop;
+    els.placeList.innerHTML =
+      button('ALL', '전국', state.notices.length) +
+      button('MARKS', '북마크', state.notices.filter((n) => state.bookmarks.has(n.id)).length) +
+      (found.length
+        ? found.map((s) => muniButton(s, s.name)).join('')
+        : getRegions()
+            .map((r) => {
+              const open = state.openRegion === r;
+              const inside = open
+                ? getSources()
+                    .filter((s) => s.region === r)
+                    .map((s) => muniButton(s, shortName(s)))
+                    .join('')
+                : '';
+              return (
+                button(`R:${r}`, r, byRegion.get(r) || 0, { attr: `aria-expanded="${open}"`, icon: ICON_OPEN }) + inside
+              );
+            })
+            .join(''));
+    els.placeList.scrollTop = top;
+  }
+
+  function renderPlaceSelect() {
+    els.placeSelect.innerHTML =
+      '<option value="ALL">전국</option><option value="MARKS">북마크</option>' +
+      getRegions()
+        .map(
+          (r) =>
+            `<optgroup label="${escapeHtml(r)}"><option value="R:${escapeHtml(r)}">${escapeHtml(r)} 전체</option>${getSources()
+              .filter((s) => s.region === r)
+              .map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(shortName(s))}</option>`)
+              .join('')}</optgroup>`
+        )
+        .join('');
+    els.placeSelect.value = state.place;
+  }
+
+  function renderHead(inPlace) {
+    els.placeName.textContent = placeLabel();
+    els.placeCount.textContent = `공고 ${num(inPlace.length)}건`;
+
+    const source = getSource(state.place);
+    const board = source ? source.endpoint || source.homepage : '';
+    els.boardLink.hidden = !/^https?:\/\//i.test(board || '');
+    if (!els.boardLink.hidden) els.boardLink.href = board;
+
+    let note = '';
+    if (source?.status === 'error') {
+      note = '이번에는 이 지자체 게시판을 읽지 못했습니다. 새 공고가 빠져 있을 수 있으니 원문 게시판에서 직접 확인하세요.';
+    } else if (source?.status === 'eum') {
+      note = '이 지자체 게시판은 읽지 못해 토지이음에 오른 공고로 채웠습니다. 빠진 것이 있을 수 있으니 원문 게시판도 확인하세요.';
+    }
+    els.placeNote.textContent = note;
+    els.placeNote.hidden = !note;
+  }
+
+  function renderKinds(inPlace) {
+    const count = new Map();
+    for (const n of inPlace) count.set(n.kind, (count.get(n.kind) || 0) + 1);
+    const chip = (id, name, c) =>
+      `<button type="button" class="chip kind-${id} ${state.kind === id ? 'is-on' : ''}" data-kind="${id}" aria-pressed="${
+        state.kind === id
+      }">${name} ${num(c)}</button>`;
+    els.kindChips.innerHTML =
+      chip('all', '전체', inPlace.length) +
+      KINDS.filter((k) => count.get(k.id) || k.id === state.kind)
+        .map((k) => chip(k.id, k.name, count.get(k.id) || 0))
+        .join('');
+  }
+
+  function renderNotice(n, terms, showPlace) {
+    const kind = KINDS.find((k) => k.id === n.kind);
+    const saved = state.bookmarks.has(n.id);
+    const sub = [showPlace ? n.municipality : '', n.department, shortNo(n)].filter(Boolean);
+    return `
+      <li class="notice">
+        <span class="tile kind-${kind.id}" title="${kind.name}"><svg aria-hidden="true" viewBox="0 0 24 24">${kind.icon}</svg></span>
+        <div class="notice-text">
+          <a class="notice-title" href="${escapeHtml(n.url)}" target="_blank" rel="noopener noreferrer">${highlightText(n.title, terms)}</a>
+          <p class="notice-sub">${sub.map((t) => `<span>${escapeHtml(t)}</span>`).join('')}</p>
+        </div>
+        <button type="button" class="mark ${saved ? 'is-saved' : ''}" data-bookmark-id="${escapeHtml(n.id)}" aria-pressed="${saved}" aria-label="북마크" title="${
+          saved ? '북마크 빼기' : '북마크에 담기'
+        }">${ICON_MARK}</button>
+      </li>`;
+  }
+
+  function renderMain() {
+    const inPlace = getPlaceNotices();
+    renderHead(inPlace);
+    renderKinds(inPlace);
+
+    const list = state.kind === 'all' ? inPlace : inPlace.filter((n) => n.kind === state.kind);
+    const terms = parseSearchGroups(state.search).flat();
+    const showPlace = !getSource(state.place);
+    els.noticeList.innerHTML = list
+      .slice(0, state.visibleCount)
+      .map((n) => renderNotice(n, terms, showPlace))
       .join('');
-  }
 
-  function formatMuniLabel(notice) {
-    if (!notice.region || notice.municipality.startsWith(notice.region)) {
-      return notice.municipality;
-    }
-    return `${notice.region} · ${notice.municipality}`;
-  }
+    const rest = list.length - state.visibleCount;
+    els.loadMoreBtn.hidden = rest <= 0;
+    els.loadMoreBtn.textContent = `더 보기 (${num(Math.max(rest, 0))}건 남음)`;
 
-  function renderNoticeList() {
-    const filtered = getFilteredNotices();
-    const visible = filtered.slice(0, state.visibleCount);
-    const highlightTerms = parseSearchGroups(state.search).flat();
-
-    const modeLabel = state.mode === 'bookmarks' ? '북마크 저장함' : '전체 고시·공고';
-    const regionTag = state.region !== 'ALL' ? ` · ${escapeHtml(state.region)}` : '';
-    els.resultsSummary.innerHTML = `${modeLabel}${regionTag} <strong>${filtered.length.toLocaleString(
-      'ko-KR'
-    )}건</strong>`;
-
-    if (filtered.length === 0) {
-      els.noticeTableBody.innerHTML = '';
-      els.noticeCardList.innerHTML = '';
-      els.emptyState.hidden = false;
-      els.loadMoreWrap.hidden = true;
-
-      if (state.data && state.data.notices.length === 0) {
-        els.emptyTitle.textContent = '아직 수집된 고시·공고 데이터가 없습니다.';
-        els.emptyDesc.textContent = '잠시 후 다시 확인해 주세요.';
+    els.emptyState.hidden = list.length > 0;
+    if (list.length === 0) {
+      const wide = state.search && state.place !== 'ALL';
+      els.emptyBtn.hidden = false;
+      if (wide) {
+        els.emptyTitle.textContent = `${placeLabel()}에서 찾은 공고가 없습니다.`;
+        els.emptyBtn.textContent = '전국에서 찾기';
+        els.emptyBtn.dataset.act = 'wide';
+      } else if (state.search || state.kind !== 'all') {
+        els.emptyTitle.textContent = '찾은 공고가 없습니다.';
+        els.emptyBtn.textContent = '모두 보기';
+        els.emptyBtn.dataset.act = 'clear';
       } else {
-        els.emptyTitle.textContent = '조건에 맞는 고시·공고가 없습니다.';
-        els.emptyDesc.textContent = '지역·기간 필터나 검색어를 조정해 보세요.';
+        els.emptyTitle.textContent =
+          state.place === 'MARKS'
+            ? '담아 둔 공고가 없습니다. 공고 오른쪽의 책갈피를 누르면 여기에 모입니다.'
+            : '모아 둔 공고가 없습니다.';
+        els.emptyBtn.hidden = true;
       }
-      return;
-    }
-
-    els.emptyState.hidden = true;
-
-    els.noticeTableBody.innerHTML = visible
-      .map((n) => {
-        const saved = state.bookmarks.has(n.id);
-        const fresh = isNewNotice(n);
-        const badges = fresh ? '<span class="tag-new">NEW</span>' : '';
-
-        return `
-          <tr>
-            <td class="col-star">
-              <button
-                type="button"
-                class="star-btn ${saved ? 'is-saved' : ''}"
-                data-bookmark-id="${escapeHtml(n.id)}"
-                aria-label="북마크 토글"
-                title="${saved ? '북마크 해제' : '북마크 저장'}"
-              >${saved ? '★' : '☆'}</button>
-            </td>
-            <td class="col-muni">
-              <span class="muni-badge ${n.tier === 'metro' ? 'is-metro' : ''}">${escapeHtml(
-                formatMuniLabel(n)
-              )}</span>
-            </td>
-            <td class="col-no">${escapeHtml(n.noticeNo || '-')}</td>
-            <td class="col-title">
-              <a
-                class="notice-title-link"
-                href="${escapeHtml(n.url)}"
-                target="_blank"
-                rel="noopener noreferrer"
-              >${highlightText(n.title, highlightTerms)}</a>
-              ${badges ? `<span class="notice-badges">${badges}</span>` : ''}
-            </td>
-            <td class="col-dept">${escapeHtml(n.department || '-')}</td>
-            <td class="col-date">${escapeHtml(n.date || '-')}</td>
-          </tr>
-        `;
-      })
-      .join('');
-
-    els.noticeCardList.innerHTML = visible
-      .map((n) => {
-        const saved = state.bookmarks.has(n.id);
-        const fresh = isNewNotice(n);
-        const badges = fresh ? '<span class="tag-new">NEW</span>' : '';
-
-        return `
-          <article class="notice-card">
-            <div class="notice-card-top">
-              <div class="notice-card-left">
-                <span class="muni-badge ${n.tier === 'metro' ? 'is-metro' : ''}">${escapeHtml(
-                  formatMuniLabel(n)
-                )}</span>
-                ${badges}
-              </div>
-              <button
-                type="button"
-                class="star-btn ${saved ? 'is-saved' : ''}"
-                data-bookmark-id="${escapeHtml(n.id)}"
-                aria-label="북마크 토글"
-              >${saved ? '★' : '☆'}</button>
-            </div>
-            <a
-              class="notice-card-title"
-              href="${escapeHtml(n.url)}"
-              target="_blank"
-              rel="noopener noreferrer"
-            >${highlightText(n.title, highlightTerms)}</a>
-            <div class="notice-card-meta">
-              <span>${escapeHtml([n.noticeNo, n.department].filter(Boolean).join(' · ') || '-')}</span>
-              <span class="notice-card-date">${escapeHtml(n.date || '-')}</span>
-            </div>
-          </article>
-        `;
-      })
-      .join('');
-
-    const remaining = filtered.length - visible.length;
-    if (remaining > 0) {
-      els.loadMoreWrap.hidden = false;
-      els.loadMoreBtn.textContent = `더 보기 (${remaining.toLocaleString('ko-KR')}건 남음)`;
-    } else {
-      els.loadMoreWrap.hidden = true;
     }
   }
 
   function renderAll() {
-    renderStatsAndTabs();
-    renderRegionPills();
-    renderMunicipalitySelect();
-    renderSourceRegionOptions();
-    renderSourcesGrid();
-    renderNoticeList();
+    renderPlaces();
+    renderMain();
+  }
+
+  function goPlace(id) {
+    state.place = id;
+    state.kind = 'all';
+    state.visibleCount = PAGE_SIZE;
+    const source = getSource(id);
+    if (source) state.openRegion = source.region;
+    els.placeSelect.value = id;
+    renderAll();
+    if (window.scrollY > 0 && window.innerWidth > 860) window.scrollTo(0, 0);
   }
 
   function exportCsv() {
-    const rows = getFilteredNotices();
+    const rows = getVisibleNotices();
     if (rows.length === 0) {
-      alert('내보낼 공고가 없습니다.');
+      alert('받을 공고가 없습니다.');
       return;
     }
     const headers = ['시·도', '지자체', '고시공고번호', '제목', '담당부서', '등록일', '원문URL'];
@@ -600,172 +444,102 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `전국_지자체_고시공고_${getTodayKst()}.csv`;
+    a.download = `고시공고_${placeLabel().replace(/\s+/g, '')}_${getTodayKst()}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function bindEvents() {
-    document.querySelectorAll('.seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.seg-btn').forEach((b) => {
-          b.classList.remove('is-active');
-          b.setAttribute('aria-selected', 'false');
-        });
-        btn.classList.add('is-active');
-        btn.setAttribute('aria-selected', 'true');
-        state.mode = btn.dataset.mode;
-        state.visibleCount = PAGE_SIZE;
-        renderRegionPills();
-        renderNoticeList();
-      });
+    els.placeList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-place]');
+      if (!btn) return;
+      const id = btn.dataset.place;
+      if (id.startsWith('R:')) {
+        const region = id.slice(2);
+        // 이미 고른 시·도를 다시 누르면 접는다.
+        state.openRegion = state.openRegion === region && state.place === id ? '' : region;
+      }
+      goPlace(id);
+      [...els.placeList.querySelectorAll('[data-place]')].find((b) => b.dataset.place === id)?.focus({ preventScroll: true });
+      if (id === `R:${state.openRegion}`) {
+        const row = els.placeList.querySelector('[aria-expanded="true"]');
+        els.placeList.scrollTop += row.getBoundingClientRect().top - els.placeList.getBoundingClientRect().top - 2;
+      }
     });
 
-    els.includeMetroCheckbox.addEventListener('change', (e) => {
-      state.includeMetro = e.target.checked;
-      state.visibleCount = PAGE_SIZE;
-      renderAll();
-    });
-
-    els.regionPills.addEventListener('click', (e) => {
-      const pill = e.target.closest('[data-region]');
-      if (!pill) return;
-      state.region = pill.dataset.region;
-      state.municipalityId = 'ALL';
-      state.visibleCount = PAGE_SIZE;
-      renderRegionPills();
-      renderMunicipalitySelect();
-      renderNoticeList();
-    });
-
-    els.municipalitySelect.addEventListener('change', (e) => {
-      state.municipalityId = e.target.value;
-      state.visibleCount = PAGE_SIZE;
-      renderNoticeList();
-    });
-
-    els.periodSelect.addEventListener('change', (e) => {
-      state.periodDays = e.target.value;
-      state.visibleCount = PAGE_SIZE;
-      renderNoticeList();
-    });
-
-    els.sortSelect.addEventListener('change', (e) => {
-      state.sort = e.target.value;
-      renderNoticeList();
-    });
+    els.placeSelect.addEventListener('change', (e) => goPlace(e.target.value));
 
     let searchTimer = null;
     els.searchInput.addEventListener('input', (e) => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
         state.search = e.target.value;
+        state.kind = 'all';
         state.visibleCount = PAGE_SIZE;
-        renderNoticeList();
+        renderAll();
       }, 150);
     });
 
-    const handleBookmarkClick = (e) => {
+    els.kindChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-kind]');
+      if (!btn) return;
+      state.kind = btn.dataset.kind;
+      state.visibleCount = PAGE_SIZE;
+      renderMain();
+      els.kindChips.querySelector(`[data-kind="${state.kind}"]`)?.focus({ preventScroll: true });
+    });
+
+    els.noticeList.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-bookmark-id]');
       if (!btn) return;
       const id = btn.dataset.bookmarkId;
-      if (state.bookmarks.has(id)) {
-        state.bookmarks.delete(id);
-      } else {
-        state.bookmarks.add(id);
-      }
+      if (state.bookmarks.has(id)) state.bookmarks.delete(id);
+      else state.bookmarks.add(id);
       saveStoredBookmarks();
-      renderStatsAndTabs();
-      renderRegionPills();
-      renderNoticeList();
-    };
-    els.noticeTableBody.addEventListener('click', handleBookmarkClick);
-    els.noticeCardList.addEventListener('click', handleBookmarkClick);
-
-    els.toggleSourcesBtn.addEventListener('click', () => {
-      els.sourcesPanel.hidden = !els.sourcesPanel.hidden;
-    });
-    els.closeSourcesBtn.addEventListener('click', () => {
-      els.sourcesPanel.hidden = true;
-    });
-
-    els.sourceStatusTabs.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-sstatus]');
-      if (!btn) return;
-      state.sourceStatusFilter = btn.dataset.sstatus;
-      renderSourcesGrid();
-    });
-
-    els.sourceRegionSelect.addEventListener('change', (e) => {
-      state.sourceRegionFilter = e.target.value;
-      renderSourcesGrid();
-    });
-
-    let srcSearchTimer = null;
-    els.sourceSearchInput.addEventListener('input', (e) => {
-      clearTimeout(srcSearchTimer);
-      srcSearchTimer = setTimeout(() => {
-        state.sourceSearch = e.target.value;
-        renderSourcesGrid();
-      }, 120);
-    });
-
-    els.sourcesGrid.addEventListener('click', (e) => {
-      const item = e.target.closest('[data-source-id]');
-      if (!item) return;
-      const id = item.dataset.sourceId;
-      const source = (state.data?.sources || []).find((s) => s.id === id);
-      if (!source) return;
-      if (source.tier === 'metro') {
-        state.includeMetro = true;
-        els.includeMetroCheckbox.checked = true;
+      renderPlaces();
+      if (state.place === 'MARKS') {
+        renderMain();
+        return;
       }
-      state.region = source.region || 'ALL';
-      state.municipalityId = id;
-      state.visibleCount = PAGE_SIZE;
-      renderRegionPills();
-      renderMunicipalitySelect();
-      renderNoticeList();
-      els.sourcesPanel.hidden = true;
+      const saved = state.bookmarks.has(id);
+      btn.classList.toggle('is-saved', saved);
+      btn.setAttribute('aria-pressed', String(saved));
+      btn.title = saved ? '북마크 빼기' : '북마크에 담기';
     });
 
-    els.clearFiltersBtn.addEventListener('click', () => {
-      state.region = 'ALL';
-      state.municipalityId = 'ALL';
-      state.periodDays = 'ALL';
-      state.search = '';
-      els.searchInput.value = '';
-      els.periodSelect.value = 'ALL';
-      renderAll();
+    els.emptyBtn.addEventListener('click', () => {
+      if (els.emptyBtn.dataset.act === 'clear') {
+        state.search = '';
+        els.searchInput.value = '';
+      }
+      goPlace(els.emptyBtn.dataset.act === 'wide' ? 'ALL' : state.place);
     });
 
     els.loadMoreBtn.addEventListener('click', () => {
       state.visibleCount += PAGE_SIZE;
-      renderNoticeList();
+      renderMain();
     });
 
     els.exportCsvBtn.addEventListener('click', exportCsv);
   }
 
   async function init() {
-    bindEvents();
     try {
       const res = await fetch(`./data/notices.json?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       state.data = await res.json();
-      els.footerMeta.textContent = state.data?.summary
-        ? `전국 17개 시·도 · 기초 ${state.data.summary.basicMunicipalities}곳 + 광역 ${
-            state.data.summary.totalMunicipalities - state.data.summary.basicMunicipalities
-          }곳`
-        : '';
+      state.notices = prepareNotices(state.data.notices);
+      els.updatedAtText.textContent = state.data.updatedAtKst ? `최근 수집 ${state.data.updatedAtKst}` : '아직 수집 기록이 없습니다';
+      renderPlaceSelect();
+      bindEvents();
       renderAll();
     } catch (err) {
-      els.updatedAtText.textContent = '데이터 로드 실패';
-      els.syncBadge.classList.add('is-warn');
-      els.resultsSummary.textContent = `데이터 파일을 불러오지 못했습니다 (${err.message})`;
+      els.updatedAtText.textContent = '공고를 불러오지 못했습니다';
       els.emptyState.hidden = false;
+      els.emptyTitle.textContent = `공고를 불러오지 못했습니다. 잠시 뒤 새로고침하세요. (${err.message})`;
+      els.emptyBtn.hidden = true;
     }
   }
 

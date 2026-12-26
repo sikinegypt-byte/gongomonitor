@@ -3,231 +3,59 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>전국 지자체 고시·공고 모니터 | 17개 시·도 · 229개 시·군·구</title>
-  <meta
-    name="description"
-    content="전국 17개 시·도, 229개 기초지자체 고시·공고를 자동 수집하여 한눈에 조회·검색하는 통합 모니터링 페이지"
-  />
+  <title>고시·공고 모니터</title>
+  <meta name="description" content="전국 지자체의 고시·공고를 지자체별로 모아 보는 화면" />
+  <meta name="theme-color" content="#14213d" />
   <link
     rel="icon"
-    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b4f8c'/><text x='16' y='23' font-size='18' text-anchor='middle' fill='white'>📋</text></svg>"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2314213d'/><rect x='13' y='7' width='6' height='18' rx='2' fill='%23e0202b'/></svg>"
   />
+  <link rel="stylesheet" href="./lib/pretendard/pretendard-gov.css" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">📋</div>
-        <div>
-          <h1 class="brand-title">전국 지자체 고시·공고 모니터</h1>
-          <p class="brand-subtitle">
-            전국 17개 시·도 · 229개 시·군·구 통합 조회
-          </p>
-        </div>
-      </div>
-
-      <div class="header-meta">
-        <div class="sync-badge" id="syncBadge" title="최종 자동 수집 시각">
-          <span class="sync-dot" aria-hidden="true"></span>
-          <span id="updatedAtText">데이터 불러오는 중...</span>
-        </div>
-        <div class="header-actions">
-          <button type="button" class="btn btn-secondary" id="toggleSourcesBtn">
-            수집 현황 <span class="count-chip" id="sourceHealthChip">-/-</span>
-          </button>
-          <button type="button" class="btn btn-primary" id="exportCsvBtn">
-            CSV 내보내기
-          </button>
-        </div>
-      </div>
+  <aside class="side" aria-label="지자체 고르기">
+    <h1 class="brand">고시·공고 모니터</h1>
+    <div class="search">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
+      <label for="searchInput" class="sr-only">지자체나 공고 찾기</label>
+      <input type="search" id="searchInput" placeholder="지자체나 공고 찾기" autocomplete="off" />
     </div>
-  </header>
+    <label for="placeSelect" class="sr-only">지자체 고르기</label>
+    <select id="placeSelect" class="place-select"></select>
+    <nav id="placeList" class="place-list" aria-label="지자체 목록"></nav>
+    <p class="updated" id="updatedAtText">공고를 불러오는 중입니다</p>
+  </aside>
 
-  <main class="container main-content">
-    
-    <section class="stats-strip" aria-label="수집 요약">
-      <article class="stat-card stat-card-accent">
-        <span class="stat-label">전체 수집 공고</span>
-        <strong class="stat-value" id="statTotal">-</strong>
-        <span class="stat-hint">전국 17개 시·도 통합</span>
-      </article>
-      <article class="stat-card">
-        <span class="stat-label">오늘 등록 공고</span>
-        <strong class="stat-value" id="statToday">-</strong>
-        <span class="stat-hint" id="statTodayDate">KST 기준</span>
-      </article>
-      <article class="stat-card">
-        <span class="stat-label">수집 중인 지자체</span>
-        <strong class="stat-value" id="statSources">-</strong>
-        <span class="stat-hint">직접 수집 + 토지이음 연계 보완</span>
-      </article>
-      <article class="stat-card">
-        <span class="stat-label">북마크 저장</span>
-        <strong class="stat-value" id="statBookmarks">0</strong>
-        <span class="stat-hint">이 브라우저에 저장됨</span>
-      </article>
-    </section>
-
-    
-    <section class="sources-panel" id="sourcesPanel" hidden aria-label="지자체별 수집 상태">
-      <div class="panel-header">
-        <div>
-          <h2 class="panel-title">전국 지자체 수집 현황</h2>
-          <p class="panel-desc">지자체 공식 게시판 직접 수집과 토지이음 연계 보완으로 전국 고시·공고를 제공합니다. 카드를 누르면 해당 지자체만 필터링됩니다.</p>
-        </div>
-        <button type="button" class="btn btn-ghost btn-sm" id="closeSourcesBtn">닫기</button>
+  <main class="main">
+    <div class="head">
+      <div class="head-name">
+        <h2 id="placeName">전국</h2>
+        <p id="placeCount" aria-live="polite"></p>
       </div>
-
-      <div class="sources-toolbar">
-        <div class="source-status-tabs" id="sourceStatusTabs" role="group" aria-label="상태 필터">
-          <button type="button" class="pill pill-sm is-active" data-sstatus="ALL">전체</button>
-          <button type="button" class="pill pill-sm" data-sstatus="direct">직접 수집</button>
-          <button type="button" class="pill pill-sm" data-sstatus="eum">토지이음 연계</button>
-          <button type="button" class="pill pill-sm" data-sstatus="error">점검 중</button>
-        </div>
-        <div class="sources-toolbar-right">
-          <select id="sourceRegionSelect" class="select select-sm" aria-label="수집현황 시·도 필터">
-            <option value="ALL">전국 17개 시·도</option>
-          </select>
-          <input
-            type="search"
-            id="sourceSearchInput"
-            class="input input-sm"
-            placeholder="지자체명 검색..."
-            autocomplete="off"
-          />
-        </div>
-      </div>
-
-      <div class="sources-grid" id="sourcesGrid"></div>
-    </section>
-
-    
-    <section class="controls-card" aria-label="필터 및 검색">
-      
-      <div class="controls-top">
-        <div class="segmented" role="tablist" aria-label="보기 모드">
-          <button
-            type="button"
-            class="seg-btn is-active"
-            role="tab"
-            aria-selected="true"
-            data-mode="all"
-            id="tabAll"
-          >
-            전체 공고 <span class="tab-count" id="tabAllCount">0</span>
-          </button>
-          <button
-            type="button"
-            class="seg-btn"
-            role="tab"
-            aria-selected="false"
-            data-mode="bookmarks"
-            id="tabBookmarks"
-          >
-            북마크 <span class="tab-count" id="tabBookmarksCount">0</span>
-          </button>
-        </div>
-
-        <label class="toggle-inline">
-          <input type="checkbox" id="includeMetroCheckbox" checked />
-          <span>광역 시·도청 포함</span>
-        </label>
-      </div>
-
-      
-      <div class="region-pills" id="regionPills" role="group" aria-label="전국 17개 시·도 필터"></div>
-
-      
-      <div class="filter-inputs">
-        <select id="municipalitySelect" class="select" aria-label="지자체 선택">
-          <option value="ALL">모든 지자체</option>
-        </select>
-
-        <select id="periodSelect" class="select" aria-label="기간 선택">
-          <option value="ALL">전체 기간</option>
-          <option value="1">오늘</option>
-          <option value="7">최근 7일</option>
-          <option value="30">최근 30일</option>
-          <option value="90">최근 90일</option>
-          <option value="365">최근 1년</option>
-        </select>
-
-        <div class="search-box">
-          <input
-            type="search"
-            id="searchInput"
-            class="input"
-            placeholder="제목, 고시번호, 지자체, 부서 검색 (쉼표로 여러 단어 검색)"
-            autocomplete="off"
-          />
-        </div>
-      </div>
-    </section>
-
-    
-    <div class="results-bar">
-      <p class="results-summary" id="resultsSummary">검색 결과를 불러오는 중입니다...</p>
-      <div class="results-right">
-        <label class="sort-label">
-          정렬
-          <select id="sortSelect" class="select select-sm">
-            <option value="date-desc">최신순</option>
-            <option value="date-asc">오래된순</option>
-            <option value="muni">지자체순</option>
-          </select>
-        </label>
-      </div>
+      <a id="boardLink" class="btn-main" target="_blank" rel="noopener noreferrer" hidden>원문 게시판 열기</a>
     </div>
 
-    
-    <section class="notice-section" aria-label="고시·공고 목록">
-      <div class="table-wrap" id="noticeTableWrap">
-        <table class="notice-table">
-          <thead>
-            <tr>
-              <th class="col-star" aria-label="북마크"></th>
-              <th class="col-muni">지자체</th>
-              <th class="col-no">고시·공고번호</th>
-              <th class="col-title">제목</th>
-              <th class="col-dept">담당부서</th>
-              <th class="col-date">등록일</th>
-            </tr>
-          </thead>
-          <tbody id="noticeTableBody"></tbody>
-        </table>
-      </div>
+    <p class="notice-note" id="placeNote" hidden></p>
 
-      <div class="card-list" id="noticeCardList"></div>
+    <div class="tools">
+      <div class="kinds" id="kindChips" role="group" aria-label="공고 종류"></div>
+      <button type="button" class="btn-plain" id="exportCsvBtn">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"></path></svg>엑셀용 파일 받기
+      </button>
+    </div>
 
-      <div class="empty-state" id="emptyState" hidden>
-        <p class="empty-title" id="emptyTitle">조건에 맞는 고시·공고가 없습니다.</p>
-        <p class="empty-desc" id="emptyDesc">
-          지역·기간 필터나 검색어를 조정해 보세요.
-        </p>
-        <button type="button" class="btn btn-secondary" id="clearFiltersBtn">
-          필터 초기화
-        </button>
-      </div>
+    <ul class="notices" id="noticeList"></ul>
 
-      <div class="load-more-wrap" id="loadMoreWrap" hidden>
-        <button type="button" class="btn btn-secondary" id="loadMoreBtn">
-          더 보기
-        </button>
-      </div>
-    </section>
+    <div class="empty" id="emptyState" hidden>
+      <p id="emptyTitle"></p>
+      <button type="button" class="btn-main" id="emptyBtn"></button>
+    </div>
+
+    <button type="button" class="btn-more" id="loadMoreBtn" hidden></button>
+
+    <p class="foot">법적 효력이 있는 내용과 첨부파일은 각 지자체의 원문에서 확인하세요.</p>
   </main>
-
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <p>
-        전국 지자체 공식 고시·공고 게시판 및 토지이음 연계를 통해 자동 수집됩니다.
-        법적 효력이 있는 원문 및 첨부파일은 반드시 각 지자체 원문 링크에서 확인하세요.
-      </p>
-      <p class="footer-meta" id="footerMeta"></p>
-    </div>
-  </footer>
 
   <script src="./app.js" defer></script>
 </body>
