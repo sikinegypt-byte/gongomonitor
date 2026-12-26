@@ -20,7 +20,10 @@
   ];
   const STORAGE_BOOKMARKS = 'gosi_monitor_bookmarks_v1';
   const PAGE_SIZE = 60;
+  // 한 시간마다 모으므로 이보다 오래되면 수집이 멈춘 것으로 보고 알린다.
+  const LATE_MS = 6 * 3600 * 1000;
 
+  // 공고 제목에 든 낱말로 종류를 가른다. 위에서부터 먼저 맞는 것.
   const KINDS = [
     { id: 'power', name: '송전선로', re: /송전선로|송전|변전소|철탑|전원개발|\d+\s*[kK][vV]|㎸/i, icon: '<path d="M13 2L4.5 13.5H12L11 22L19.5 10.5H12L13 2z"/>' },
     { id: 'comp', name: '보상', re: /보상|분묘|토지수용|\d수용\d|확보사업/, icon: '<path d="M4 19V9l8-5 8 5v10z"/><path d="M9 19v-6h6v6"/>' },
@@ -60,7 +63,7 @@
         if (Array.isArray(parsed)) return new Set(parsed);
       }
     } catch {
-
+      // 저장을 막아 둔 브라우저에서는 이번 화면에서만 쓴다.
     }
     return new Set();
   }
@@ -69,7 +72,7 @@
     try {
       localStorage.setItem(STORAGE_BOOKMARKS, JSON.stringify([...state.bookmarks]));
     } catch {
-
+      // 저장을 막아 둔 브라우저에서는 이번 화면에서만 쓴다.
     }
   }
 
@@ -113,79 +116,29 @@
       .join('');
   }
 
+  function kstText(iso) {
+    const at = new Date(iso || '');
+    if (Number.isNaN(at.getTime())) return '';
+    return new Intl.DateTimeFormat('ko-KR', {
+      timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).format(at);
+  }
+
   function getTodayKst() {
     return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
   }
 
-  const METRO_SAP_HOST = {
-    'ic-metro': { host: 'announce.incheon.go.kr', sido: 'ic' },
-    'gn-metro': { host: 'minwon.gyeongnam.go.kr', sido: 'gn' },
-    'jj-metro': { host: 'sido.jeju.go.kr', sido: '' },
-  };
-  const SAEOL_Y_HOST = /(?:gangseo\.seoul\.kr|gangseo\.eminwon\.seoul\.kr|mokpo\.go\.kr)/i;
-
-  function normalizeNoticeUrl(rawUrl, muniId = '') {
-    let url = String(rawUrl || '').replace(/;jsessionid=[^?&#]+/i, '');
-    if (!/^https?:\/\//i.test(url)) {
-      const src = (state.data?.sources || []).find((s) => s.id === muniId);
-      return src?.endpoint || src?.homepage || '#';
-    }
-    if (url.includes('OfrAction.do')) {
-      if (url.includes('method=selectOfrNotAncmt')) {
-        const want = SAEOL_Y_HOST.test(url) ? 'Y' : 'N';
-        url = url.replace(/([?&])subCheck=[YN]\b/, `$1subCheck=${want}`);
-      } else if (/\/OfrAction\.do$/i.test(url)) {
-        url = url.replace(
-          /\/emwp\/gov\/mogaha\/ntis\/web\/ofr\/action\/OfrAction\.do$/i,
-          '/emwp/jsp/ofr/OfrNotAncmtLSub.jsp?not_ancmt_se_code=01,04&epcCheck=Y'
-        );
-      }
-    } else if (METRO_SAP_HOST[muniId] && url.includes('minwon.chungnam.go.kr')) {
-      const { host, sido } = METRO_SAP_HOST[muniId];
-      url = url
-        .replace('minwon.chungnam.go.kr', host)
-        .replace(/([?&])sido=[^&]*/, `$1sido=${sido}`);
-    }
-    return url;
-  }
-
-  const MOJIBAKE_RE = /\uFFFD|[\uF900-\uFAFF]/;
-  const HTML_GARBAGE_RE = /class\s*=\s*["']|"\s*>|<\s*[a-z/]/i;
-  const HEADER_TITLE_WORDS = new Set([
-    '제목', '건명', '공고명', '고시공고번호', '고시번호', '공고번호', '고시공고구분',
-    '번호', '연번', 'NO', '담당부서', '부서', '부서명', '작성자', '작성부서',
-    '등록일', '등록일자', '게재일', '게재일자', '게재기간', '공고기간', '작성일',
-    '고시일', '공고일', '조회', '조회수', '첨부', '첨부파일', '파일', '구분', '분류',
-    '기관', '기관명', '자치구', '상태',
-  ]);
-  const isHeaderTitle = (s = '') => {
-    const toks = String(s).trim().split(/[\s/|·,-]+/).filter(Boolean);
-    return toks.length > 0 && toks.every((w) => HEADER_WORDS_CHECK(w));
-  };
-  function HEADER_WORDS_CHECK(w) {
-    return HEADER_TITLE_WORDS.has(w);
-  }
-
-  function isReadable(n) {
-    const t = String(n.title || '').trim();
-    if (!t || isHeaderTitle(t)) return false;
-    if (/^\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}$/.test(t)) return false;
-    if (HTML_GARBAGE_RE.test(t)) return false;
-    if (MOJIBAKE_RE.test(t) || MOJIBAKE_RE.test(n.noticeNo || '')) return false;
-    if (n.department && t === String(n.department).trim() && t.length <= 12) return false;
-    return true;
-  }
-
   function prepareNotices(list) {
     return (Array.isArray(list) ? list : [])
-      .filter(isReadable)
       .map((n) => {
         const dept = String(n.department || '').trim();
-        const department = dept === String(n.title).trim() || dept.length > 35 ? '' : dept;
+        const department =
+          n.sourceTag === 'eum' ? '토지이음' : dept === String(n.title).trim() || dept.length > 35 ? '' : dept;
+        const source = getSource(n.municipalityId);
         return {
           ...n,
           department,
-          url: normalizeNoticeUrl(n.url, n.municipalityId),
+          url: [n.url, source?.endpoint, source?.homepage].find((u) => /^https?:\/\//i.test(u || '')) || '#',
           kind: KINDS.find((k) => k.re.test(n.title)).id,
           hay: foldText(`${n.region} ${n.municipality} ${n.noticeNo} ${n.title} ${department}`),
         };
@@ -322,9 +275,13 @@
 
     let note = '';
     if (source?.status === 'error') {
-      note = '이번에는 이 지자체 게시판을 읽지 못했습니다. 새 공고가 빠져 있을 수 있으니 원문 게시판에서 직접 확인하세요.';
+      const last = kstText(source.lastOkAt);
+      note = `이번에는 이 지자체 게시판을 읽지 못했습니다${last ? `(마지막으로 읽은 때 ${last})` : ''}. 새 공고가 빠져 있을 수 있으니 원문 게시판에서 직접 확인하세요.`;
     } else if (source?.status === 'eum') {
       note = '이 지자체 게시판은 읽지 못해 토지이음에 오른 공고로 채웠습니다. 빠진 것이 있을 수 있으니 원문 게시판도 확인하세요.';
+    }
+    if (Date.now() - Date.parse(state.data?.updatedAt) > LATE_MS) {
+      note = `${state.data.updatedAtKst} 뒤로 새로 모은 공고가 없습니다. 그 뒤에 올라온 공고는 여기에 없으니 원문 게시판에서 확인하세요.`;
     }
     els.placeNote.textContent = note;
     els.placeNote.hidden = !note;
@@ -423,7 +380,8 @@
       return;
     }
     const headers = ['시·도', '지자체', '고시공고번호', '제목', '담당부서', '등록일', '원문URL'];
-    const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    // 엑셀이 =·+·-·@ 로 시작하는 글을 수식으로 읽지 않게 앞에 작은따옴표를 둔다.
+    const csvEscape = (v) => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
     const lines = [
       headers.map(csvEscape).join(','),
       ...rows.map((n) =>
@@ -528,7 +486,7 @@
 
   async function init() {
     try {
-      const res = await fetch(`./data/notices.json?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch('./data/notices.json', { cache: 'no-cache' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       state.data = await res.json();
       state.notices = prepareNotices(state.data.notices);

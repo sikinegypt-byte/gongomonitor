@@ -5,7 +5,8 @@ import { MUNICIPALITIES, DEFAULT_KEYWORDS, REGIONS } from './municipalities.mjs'
 import { pruneAndSortNotices } from './crawl.mjs';
 import { fetchEumNationwideSupplement } from './eum-supplement.mjs';
 import { hideSearchWords, readShard } from './private.mjs';
-import { decideSource, dedupeNotices, isDirect, statusRank } from './status.mjs';
+import { isRealTitle } from './parsers.mjs';
+import { addNotice, decideSource, dedupeNotices, isDirect, statusRank } from './status.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -40,6 +41,32 @@ async function collectShardFiles(inputs) {
   return files;
 }
 
+/** 앞서 모은 공고. 서버가 있는데 받지 못하면 멈춘다 — 그대로 이어 가면 모아 둔 공고를 지운 채 덮어쓰게 된다. */
+async function loadExisting() {
+  try {
+    return JSON.parse(await fs.readFile(DATA_FILE, 'utf-8'));
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+  const url = String(process.env.GOSI_CLOUD_RUN_URL || '').replace(/\/+$/, '');
+  const secret = String(process.env.GOSI_INGEST_SECRET || '').trim();
+  if (!url || !secret) return null;
+  for (let tries = 1; ; tries++) {
+    try {
+      const res = await fetch(`${url}/api/snapshot`, {
+        headers: { Authorization: `Bearer ${secret}` },
+        signal: AbortSignal.timeout(60000),
+      });
+      if (res.ok) return await res.json();
+      if (res.status === 404) return null;
+      throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      if (tries === 4) throw new Error(`앞서 모은 공고를 서버에서 받지 못함 (${err.message})`);
+      await new Promise((r) => setTimeout(r, tries * 5000));
+    }
+  }
+}
+
 async function main() {
   const inputs = process.argv.slice(2);
   const shardFiles = await collectShardFiles(inputs.length > 0 ? inputs : ['shards']);
@@ -47,83 +74,11 @@ async function main() {
     throw new Error('No shard JSON files found to merge.');
   }
 
-  let existing = null;
-  try {
-    existing = JSON.parse(await fs.readFile(DATA_FILE, 'utf-8'));
-  } catch {
-    const cloudRunUrl = String(process.env.GOSI_CLOUD_RUN_URL || '').replace(/\/+$/, '');
-    const ingestSecret = String(process.env.GOSI_INGEST_SECRET || '').trim();
-    if (cloudRunUrl && ingestSecret) {
-      try {
-        const res = await fetch(`${cloudRunUrl}/api/snapshot`, {
-          headers: { Authorization: `Bearer ${ingestSecret}` },
-        });
-        if (res.ok) {
-          existing = await res.json();
-        }
-      } catch {
-        existing = null;
-      }
-    }
-  }
-
-  const METRO_SAP_HOST = {
-    'ic-metro': { host: 'announce.incheon.go.kr', sido: 'ic' },
-    'gn-metro': { host: 'minwon.gyeongnam.go.kr', sido: 'gn' },
-    'jj-metro': { host: 'sido.jeju.go.kr', sido: '' },
-  };
-  const SAEOL_Y_HOST = /(?:gangseo\.seoul\.kr|gangseo\.eminwon\.seoul\.kr|mokpo\.go\.kr)/i;
-
-  const MOJIBAKE_RE = /\uFFFD|[\uF900-\uFAFF]/;
-  const HTML_GARBAGE_RE = /class\s*=\s*["']|"\s*>|<\s*[a-z/]/i;
-  const HEADER_TITLE_WORDS = new Set([
-    '제목', '건명', '공고명', '고시공고번호', '고시번호', '공고번호', '고시공고구분',
-    '번호', '연번', 'NO', '담당부서', '부서', '부서명', '작성자', '작성부서',
-    '등록일', '등록일자', '게재일', '게재일자', '게재기간', '공고기간', '작성일',
-    '고시일', '공고일', '조회', '조회수', '첨부', '첨부파일', '파일', '구분', '분류',
-    '기관', '기관명', '자치구', '상태',
-  ]);
-  const isHeaderTitle = (s = '') => {
-    const toks = String(s).trim().split(/[\s/|·,-]+/).filter(Boolean);
-    return toks.length > 0 && toks.every((w) => HEADER_TITLE_WORDS.has(w));
-  };
-  const muniById = new Map(MUNICIPALITIES.map((m) => [m.id, m]));
+  const keywords = DEFAULT_KEYWORDS;
+  const existing = await loadExisting();
   const mergedNotices = new Map();
   for (const n of existing?.notices || []) {
-    if (n.sourceTag === 'eum' && /제\s*19\d{2}\s*[-–]/.test(n.noticeNo || '')) continue;
-    if (/^[\d,]+$/.test(n.title)) continue;
-    if (/^\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}$/.test(String(n.title || '').trim())) continue;
-    if (n.noticeNo && n.title && n.title.trim() === n.noticeNo.trim()) continue;
-    if (isHeaderTitle(n.title)) continue;
-    if (HTML_GARBAGE_RE.test(n.title || '')) continue;
-    if (MOJIBAKE_RE.test(n.title || '') || MOJIBAKE_RE.test(n.noticeNo || '')) continue;
-    if (n.department && n.title && n.title.trim() === n.department.trim() && n.title.trim().length <= 12) continue;
-    let fixedUrl = typeof n.url === 'string' ? n.url.replace(/;jsessionid=[^?&#]+/i, '') : n.url;
-    if (typeof fixedUrl !== 'string' || !/^https?:\/\//i.test(fixedUrl)) {
-      const m = muniById.get(n.municipalityId);
-      fixedUrl = m?.homepage || '';
-      if (!fixedUrl) continue;
-    }
-    if (typeof fixedUrl === 'string') {
-      fixedUrl = hideSearchWords(fixedUrl, DEFAULT_KEYWORDS);
-      if (fixedUrl.includes('OfrAction.do') && fixedUrl.includes('method=selectOfrNotAncmt')) {
-        const want = SAEOL_Y_HOST.test(fixedUrl) ? 'Y' : 'N';
-        fixedUrl = fixedUrl.replace(/([?&])subCheck=[YN]\b/, `$1subCheck=${want}`);
-      } else if (METRO_SAP_HOST[n.municipalityId] && fixedUrl.includes('minwon.chungnam.go.kr')) {
-        const { host, sido } = METRO_SAP_HOST[n.municipalityId];
-        fixedUrl = fixedUrl
-          .replace('minwon.chungnam.go.kr', host)
-          .replace(/([?&])sido=[^&]*/, `$1sido=${sido}`);
-      }
-    }
-    const fixedDept =
-      n.department && n.title && (n.department.trim() === n.title.trim() || n.department.length > 35)
-        ? ''
-        : n.department;
-    mergedNotices.set(
-      n.id,
-      fixedUrl === n.url && fixedDept === n.department ? n : { ...n, url: fixedUrl, department: fixedDept }
-    );
+    if (isRealTitle(n.title, n.noticeNo)) mergedNotices.set(n.id, n);
   }
 
   const nowIso = new Date().toISOString();
@@ -132,25 +87,24 @@ async function main() {
   const sourceById = new Map();
   for (const s of existing?.sources || []) prevSourceById.set(s.id, s);
 
-  let totalElapsedMs = 0;
+  let readCount = 0;
   for (const file of shardFiles) {
-    const raw = await readShard(file);
-    totalElapsedMs = Math.max(totalElapsedMs, Number(raw.elapsedMs) || 0);
+    let raw;
+    try {
+      raw = await readShard(file);
+      readCount++;
+    } catch (err) {
+      console.log(`::warning::${path.basename(file)} 을 열지 못해 건너뜀 (${err.message})`);
+      continue;
+    }
     for (const s of raw.sources || []) {
 
       if (statusRank(sourceById.get(s.id)) > statusRank(s)) continue;
       sourceById.set(s.id, isDirect(s) ? { ...s, lastOkAt: nowIso } : s);
     }
-    for (const notice of raw.notices || []) {
-      const prev = mergedNotices.get(notice.id);
-      mergedNotices.set(
-        notice.id,
-        prev ? { ...notice, firstSeenAt: prev.firstSeenAt || notice.firstSeenAt } : notice
-      );
-    }
+    for (const notice of raw.notices || []) addNotice(mergedNotices, notice);
   }
-
-  const keywords = DEFAULT_KEYWORDS;
+  if (readCount === 0) throw new Error('열 수 있는 수집 파일이 없음');
 
   const failedMunicipalities = MUNICIPALITIES.filter((m) => {
     const s = sourceById.get(m.id);
@@ -158,15 +112,13 @@ async function main() {
   });
 
   const eumNotices = await fetchEumNationwideSupplement(keywords, failedMunicipalities);
-  for (const notice of eumNotices) {
-    const prev = mergedNotices.get(notice.id);
-    mergedNotices.set(
-      notice.id,
-      prev ? { ...notice, firstSeenAt: prev.firstSeenAt || notice.firstSeenAt } : notice
-    );
-  }
+  for (const notice of eumNotices) addNotice(mergedNotices, notice);
 
-  const finalNotices = dedupeNotices(pruneAndSortNotices(mergedNotices, keywords));
+  // 내보내기 직전에 모든 주소에서 검색어를 한 번 더 지운다.
+  const finalNotices = dedupeNotices(pruneAndSortNotices(mergedNotices, keywords)).map((n) => ({
+    ...n,
+    url: hideSearchWords(n.url, keywords),
+  }));
 
   const retainedMatchByMuni = new Map();
   const retainedEumByMuni = new Map();
@@ -194,14 +146,10 @@ async function main() {
       matchedCount: retainedMatchByMuni.get(m.id) || 0,
       nowMs,
     })
-  );
+  ).map((s) => ({ ...s, endpoint: hideSearchWords(s.endpoint, keywords) }));
 
   const okCount = sources.filter((s) => s.status === 'ok').length;
   const matchedTotal = finalNotices.filter((n) => n.matchedKeywords.length > 0).length;
-  const todayKst = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
-  const todayMatched = finalNotices.filter(
-    (n) => n.matchedKeywords.length > 0 && n.date === todayKst
-  ).length;
 
   const regionSummary = {};
   for (const reg of REGIONS) {
@@ -214,7 +162,7 @@ async function main() {
   }
 
   const payload = {
-    updatedAt: new Date().toISOString(),
+    updatedAt: nowIso,
     updatedAtKst: new Intl.DateTimeFormat('ko-KR', {
       timeZone: 'Asia/Seoul',
       year: 'numeric',
@@ -224,7 +172,6 @@ async function main() {
       minute: '2-digit',
       hour12: false,
     }).format(new Date()),
-    keywords,
     regions: REGIONS,
     summary: {
       totalMunicipalities: sources.length,
@@ -235,8 +182,6 @@ async function main() {
       errorMunicipalities: sources.filter((s) => s.status === 'error').length,
       totalNotices: finalNotices.length,
       matchedNotices: matchedTotal,
-      todayMatched,
-      elapsedMs: totalElapsedMs,
       regionSummary,
     },
     sources,
@@ -246,7 +191,7 @@ async function main() {
   await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
   await fs.writeFile(DATA_FILE, JSON.stringify(payload), 'utf-8');
 
-  const sizeKb = (Buffer.byteLength(JSON.stringify(payload), 'utf-8') / 1024).toFixed(1);
+  const sizeKb = ((await fs.stat(DATA_FILE)).size / 1024).toFixed(1);
   console.log(
     `[merge-shards] Merged ${shardFiles.length} shards -> ${okCount}/${sources.length} OK, ${finalNotices.length} notices (${matchedTotal} matched), ${sizeKb} KB`
   );

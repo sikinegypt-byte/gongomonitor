@@ -12,7 +12,9 @@
 ## 실행
 
 ```bash
-npm start
+npm run crawl   # 전국을 읽어 shards/all.json 에 담음
+npm run merge   # 앞서 모은 것과 합쳐 data/notices.json 을 만듦
+npm start       # 화면 열기 (http://localhost:8080)
 ```
 
 ## 테스트

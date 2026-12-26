@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8080);
 const HOST = '0.0.0.0';
 const MAX_INGEST_BYTES = 16 * 1024 * 1024;
+const MAX_SNAPSHOT_BYTES = 200 * 1024 * 1024;
 const FIRESTORE_POLL_TTL_MS = 60 * 1000;
 
 const MIME_TYPES = {
@@ -32,7 +33,6 @@ let liveSnapshot = {
   source: 'none',
   gzipBuffer: null,
   publicGzipBuffer: null,
-  publicRawBuffer: null,
   meta: {
     updatedAt: '',
     updatedAtKst: '',
@@ -42,6 +42,7 @@ let liveSnapshot = {
 };
 let lastFirestoreCheckMs = 0;
 let inflightFirestoreRefresh = null;
+let firestoreFailed = false;
 
 function extractMeta(parsed) {
   return {
@@ -52,37 +53,38 @@ function extractMeta(parsed) {
   };
 }
 
-function buildPublicBuffers(rawBuffer) {
-  try {
-    const parsed = JSON.parse(rawBuffer.toString('utf-8'));
-    const summary = parsed.summary
-      ? {
-          totalMunicipalities: parsed.summary.totalMunicipalities,
-          basicMunicipalities: parsed.summary.basicMunicipalities,
-          okMunicipalities: parsed.summary.okMunicipalities,
-          totalNotices: parsed.summary.totalNotices,
-        }
-      : undefined;
-    const sources = Array.isArray(parsed.sources)
-      ? parsed.sources.map(({ matchedCount, error, searchChecked, ...rest }) => rest)
-      : [];
-    const notices = Array.isArray(parsed.notices)
-      ? parsed.notices.map(({ matchedKeywords, viaKeywords, ...rest }) => rest)
-      : [];
-    const sanitized = {
+const pick = (row, names) => Object.fromEntries(names.filter((k) => row[k] !== undefined).map((k) => [k, row[k]]));
+const PUBLIC_NOTICE = [
+  'id', 'region', 'municipalityId', 'municipality', 'noticeNo', 'title', 'department', 'date', 'url', 'firstSeenAt', 'sourceTag',
+];
+const PUBLIC_SOURCE = ['id', 'region', 'name', 'homepage', 'status', 'endpoint', 'lastOkAt'];
+
+/** 누구나 받는 자료. 여기 적은 칸만 내보내고, 순서에서도 무엇이 검색어에 걸렸는지 드러나지 않게 다시 세운다. */
+function buildPublicGzip(parsed) {
+  const notices = parsed.notices
+    .map((n) => pick(n, PUBLIC_NOTICE))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.id).localeCompare(String(b.id)));
+  return zlib.gzipSync(
+    JSON.stringify({
       updatedAt: parsed.updatedAt,
       updatedAtKst: parsed.updatedAtKst,
       regions: parsed.regions,
-      summary,
-      sources,
+      sources: (parsed.sources || []).map((s) => pick(s, PUBLIC_SOURCE)),
       notices,
-    };
-    const publicRawBuffer = Buffer.from(JSON.stringify(sanitized), 'utf-8');
-    const publicGzipBuffer = zlib.gzipSync(publicRawBuffer, { level: 6 });
-    return { publicRawBuffer, publicGzipBuffer };
-  } catch {
-    return { publicRawBuffer: rawBuffer, publicGzipBuffer: zlib.gzipSync(rawBuffer, { level: 6 }) };
-  }
+    }),
+    { level: 6 }
+  );
+}
+
+function parseSnapshot(gzipBuffer) {
+  const parsed = JSON.parse(zlib.gunzipSync(gzipBuffer, { maxOutputLength: MAX_SNAPSHOT_BYTES }).toString('utf-8'));
+  if (!Array.isArray(parsed?.notices) || !parsed.summary) throw new Error('Invalid notices payload structure');
+  return parsed;
+}
+
+function makeSnapshot(source, gzipBuffer) {
+  const parsed = parseSnapshot(gzipBuffer);
+  return { source, gzipBuffer, publicGzipBuffer: buildPublicGzip(parsed), meta: extractMeta(parsed) };
 }
 
 function isNewerIso(candidateIso, currentIso) {
@@ -99,19 +101,12 @@ async function loadLocalFallbackSnapshot() {
   try {
     const filePath = path.join(__dirname, 'data', 'notices.json');
     const rawBuffer = await fs.readFile(filePath);
-    const parsed = JSON.parse(rawBuffer.toString('utf-8'));
-    const meta = extractMeta(parsed);
-    if (!liveSnapshot.gzipBuffer || isNewerIso(meta.updatedAt, liveSnapshot.meta.updatedAt)) {
-      const { publicRawBuffer, publicGzipBuffer } = buildPublicBuffers(rawBuffer);
-      liveSnapshot = {
-        source: 'bundled',
-        gzipBuffer: zlib.gzipSync(rawBuffer, { level: 6 }),
-        publicGzipBuffer,
-        publicRawBuffer,
-        meta,
-      };
+    const snapshot = makeSnapshot('bundled', zlib.gzipSync(rawBuffer, { level: 6 }));
+    if (!liveSnapshot.gzipBuffer || isNewerIso(snapshot.meta.updatedAt, liveSnapshot.meta.updatedAt)) {
+      liveSnapshot = snapshot;
     }
-  } catch {
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.warn('[gongomonitor] data/notices.json 을 읽지 못함:', err.message);
   }
 }
 
@@ -128,19 +123,13 @@ async function refreshSnapshotFromFirestore(force = false) {
     try {
       const result = await loadSnapshotFromFirestore(liveSnapshot.meta.updatedAt);
       lastFirestoreCheckMs = Date.now();
+      firestoreFailed = false;
       if (!result || result.unchanged) return;
       if (isNewerIso(result.meta.updatedAt, liveSnapshot.meta.updatedAt)) {
-        const rawBuffer = zlib.gunzipSync(result.gzipBuffer);
-        const { publicRawBuffer, publicGzipBuffer } = buildPublicBuffers(rawBuffer);
-        liveSnapshot = {
-          source: 'firestore',
-          gzipBuffer: result.gzipBuffer,
-          publicGzipBuffer,
-          publicRawBuffer,
-          meta: result.meta,
-        };
+        liveSnapshot = makeSnapshot('firestore', result.gzipBuffer);
       }
     } catch (err) {
+      firestoreFailed = true;
       if (liveSnapshot.publicGzipBuffer) {
         lastFirestoreCheckMs = Date.now();
       }
@@ -198,17 +187,9 @@ async function handleIngest(req, res) {
       contentType.includes('application/gzip') ||
       (body.length >= 2 && body[0] === 0x1f && body[1] === 0x8b);
 
-    const rawBuffer = isGzipped ? zlib.gunzipSync(body) : body;
-    const parsed = JSON.parse(rawBuffer.toString('utf-8'));
-    if (!parsed || !Array.isArray(parsed.notices) || !parsed.summary) {
-      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ok: false, error: 'Invalid notices payload structure' }));
-      return;
-    }
-
-    const gzipBuffer = isGzipped ? body : zlib.gzipSync(rawBuffer, { level: 6 });
-    const meta = extractMeta(parsed);
-    const { publicRawBuffer, publicGzipBuffer } = buildPublicBuffers(rawBuffer);
+    const gzipBuffer = isGzipped ? body : zlib.gzipSync(body, { level: 6 });
+    const snapshot = makeSnapshot('memory', gzipBuffer);
+    const { meta } = snapshot;
 
     let storedInFirestore = false;
     let firestoreError = '';
@@ -219,13 +200,7 @@ async function handleIngest(req, res) {
       firestoreError = err.message;
     }
 
-    liveSnapshot = {
-      source: storedInFirestore ? 'firestore' : 'memory',
-      gzipBuffer,
-      publicGzipBuffer,
-      publicRawBuffer,
-      meta,
-    };
+    liveSnapshot = { ...snapshot, source: storedInFirestore ? 'firestore' : 'memory' };
     lastFirestoreCheckMs = Date.now();
 
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -256,7 +231,8 @@ async function handlePrivateSnapshotGet(req, res) {
     await loadLocalFallbackSnapshot();
   }
   if (!liveSnapshot.gzipBuffer) {
-    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+    // 아직 없는 것(404)과 저장소를 못 읽은 것(503)을 가린다. 수집 쪽은 503이면 덮어쓰지 않고 멈춘다.
+    res.writeHead(firestoreFailed ? 503 : 404, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ ok: false, error: 'No snapshot available' }));
     return;
   }
@@ -291,11 +267,16 @@ async function handleNoticesGet(req, res) {
   const acceptEncoding = String(req.headers['accept-encoding'] || '');
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-cache, no-store, must-revalidate',
-    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-cache',
     'X-Data-Source': liveSnapshot.source,
+    ETag: `W/"${liveSnapshot.meta.updatedAt}"`,
     Vary: 'Accept-Encoding',
   };
+  if (req.headers['if-none-match'] === headers.ETag) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
 
   if (acceptEncoding.includes('gzip')) {
     headers['Content-Encoding'] = 'gzip';
@@ -304,15 +285,35 @@ async function handleNoticesGet(req, res) {
     return;
   }
 
-  const raw = liveSnapshot.publicRawBuffer || zlib.gunzipSync(liveSnapshot.publicGzipBuffer);
   res.writeHead(200, headers);
-  res.end(raw);
+  res.end(zlib.gunzipSync(liveSnapshot.publicGzipBuffer));
+}
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=31536000',
+};
+
+function readPathname(req) {
+  try {
+    return decodeURIComponent(new URL(req.url || '/', 'http://localhost').pathname);
+  } catch {
+    return null;
+  }
 }
 
 const server = http.createServer(async (req, res) => {
   try {
-    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    let pathname = decodeURIComponent(reqUrl.pathname);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+    let pathname = readPathname(req);
+    if (pathname === null) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
+    }
 
     if (pathname === '/favicon.ico') {
       res.writeHead(204);
@@ -367,7 +368,6 @@ const server = http.createServer(async (req, res) => {
     const headers = {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
       'Cache-Control': ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate',
-      'X-Content-Type-Options': 'nosniff',
       Vary: 'Accept-Encoding',
     };
 
