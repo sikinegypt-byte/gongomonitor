@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { fetchPage, encodeEucKrPercent } from './http.mjs';
 import { parseNoticeTableHtml, matchKeywords } from './parsers.mjs';
 import { MUNICIPALITIES } from './municipalities.mjs';
+import { hideSearchWords } from './private.mjs';
 
 const EUM_LIST_URL = 'https://www.eum.go.kr/web/gs/gv/gvGosiList.jsp';
 
@@ -54,42 +55,21 @@ function cleanMuniShortName(name = '') {
     .trim();
 }
 
-function matchMunicipalityFromText(orgText = '', noticeNo = '', title = '') {
+/** 기관 이름의 낱말이 지자체 이름과 똑같을 때만 그 지자체로 본다('달서구'는 '서구'가 아님). 여러 곳이면 고르지 않는다. */
+export function matchMunicipalityFromText(orgText = '', noticeNo = '', title = '') {
   const combined = `${orgText} ${noticeNo} ${title}`;
-  let detectedRegion = '';
-  for (const [full, short] of Object.entries(REGION_ALIASES)) {
-    if (combined.includes(full)) {
-      detectedRegion = short;
-      break;
-    }
-  }
-
-  const candidates = MUNICIPALITIES.filter((m) => m.tier === 'basic');
-  for (const m of candidates) {
-    const shortName = cleanMuniShortName(m.name);
-    if (detectedRegion && m.region !== detectedRegion) continue;
-    if (
-      orgText.includes(m.name) ||
-      orgText.includes(shortName) ||
-      noticeNo.includes(shortName)
-    ) {
-      return m;
-    }
-  }
-  return null;
+  const full = Object.keys(REGION_ALIASES).find((name) => combined.includes(name));
+  const region = full ? REGION_ALIASES[full] : '';
+  const words = new Set(`${orgText} ${noticeNo}`.split(/[\s()]+/));
+  const names = (m) => [cleanMuniShortName(m.name), m.name.match(/\(([^)]+)\)/)?.[1]];
+  const found = MUNICIPALITIES.filter(
+    (m) => m.tier === 'basic' && (!region || m.region === region) && names(m).some((name) => words.has(name))
+  );
+  return found.length === 1 ? found[0] : null;
 }
 
-function deriveEumDate(r) {
-  if (r.date) return r.date;
-  const ym = String(r.noticeNo || '').match(/제?\s*(20\d{2})\s*[-–년]?/);
-  if (ym) return `${ym[1]}-01-01`;
-  const tm = String(r.title || '').match(/\b(202\d)\b/);
-  if (tm) return `${tm[1]}-01-01`;
-  return '';
-}
-
-function makeEumNotice(muni, r, matched) {
-  const date = deriveEumDate(r);
+export function makeEumNotice(muni, r, matched, keywords) {
+  const { date } = r;
   const keyBase = r.noticeNo
     ? `eum:${muni.id}:${r.noticeNo}`
     : `eum:${muni.id}:${date}:${r.title}`;
@@ -102,9 +82,9 @@ function makeEumNotice(muni, r, matched) {
     tier: muni.tier,
     noticeNo: r.noticeNo || '',
     title: r.title,
-    department: r.department || '국토부 토지이음 연계',
+    department: r.department || '',
     date,
-    url: r.url || EUM_LIST_URL,
+    url: hideSearchWords(r.url || EUM_LIST_URL, keywords),
     matchedKeywords: matched,
     firstSeenAt: new Date().toISOString(),
     sourceTag: 'eum',
@@ -120,89 +100,11 @@ function buildEucKrQuery(params) {
   return parts.join('&');
 }
 
-function buildUtf8Query(params) {
-  const sp = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) {
-    if (v === undefined || v === null || v === '') continue;
-    sp.set(k, String(v));
-  }
-  return sp.toString();
-}
-
-let detectedEumTransport = null;
-
-async function executeEumRequest(params, cookies, transport) {
-  const fullParams = {
-    pageNo: String(params.pageNo || 1),
-    listSize: String(params.listSize || 30),
-    zonenm: params.zonenm || '',
-    chrgorg: params.chrgorg || '',
-    gosino: params.gosino || '',
-  };
-
-  let res;
-  if (transport === 'euckr-post') {
-    res = await fetchPage(EUM_LIST_URL, {
-      method: 'POST',
-      body: buildEucKrQuery(fullParams),
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        Referer: EUM_LIST_URL,
-      },
-      cookies,
-      timeoutMs: 12000,
-    });
-  } else if (transport === 'utf8-post') {
-    res = await fetchPage(EUM_LIST_URL, {
-      method: 'POST',
-      body: buildUtf8Query(fullParams),
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        Referer: EUM_LIST_URL,
-      },
-      cookies,
-      timeoutMs: 12000,
-    });
-  } else if (transport === 'utf8-get') {
-    res = await fetchPage(`${EUM_LIST_URL}?${buildUtf8Query(fullParams)}`, {
-      cookies,
-      timeoutMs: 12000,
-    });
-  } else {
-    res = await fetchPage(`${EUM_LIST_URL}?${buildEucKrQuery(fullParams)}`, {
-      cookies,
-      timeoutMs: 12000,
-    });
-  }
-
-  if (!res.ok) return [];
-  return parseNoticeTableHtml(res.html, { mode: 'generic', baseUrl: res.url });
-}
-
-async function detectEumKoreanTransport(cookies) {
-  const candidates = ['euckr-get', 'euckr-post', 'utf8-post', 'utf8-get'];
-  for (const mode of candidates) {
-    try {
-      const rows = await executeEumRequest(
-        { zonenm: '도시계획', pageNo: 1, listSize: 10 },
-        cookies,
-        mode
-      );
-      if (rows.length > 0) {
-        console.log(`[eum-supplement] Detected Korean transport: ${mode} (${rows.length} probe rows)`);
-        return mode;
-      }
-    } catch {
-
-    }
-  }
-  console.log('[eum-supplement] Korean transport probe returned 0 rows; defaulting to euckr-get');
-  return 'euckr-get';
-}
-
 async function fetchEumQuery(params, cookies) {
-  const transport = detectedEumTransport || 'euckr-get';
-  return executeEumRequest(params, cookies, transport);
+  const query = buildEucKrQuery({ pageNo: 1, listSize: 30, ...params });
+  const res = await fetchPage(`${EUM_LIST_URL}?${query}`, { cookies, timeoutMs: 12000 });
+  if (!res.ok) throw new Error(`HTTP ${res.statusCode}`);
+  return parseNoticeTableHtml(res.html, { mode: 'generic', baseUrl: res.url });
 }
 
 async function runPool(items, concurrency, worker) {
@@ -227,8 +129,7 @@ export async function fetchEumNationwideSupplement(keywords, failedMunicipalitie
     return [];
   }
 
-  detectedEumTransport = await detectEumKoreanTransport(cookies);
-
+  let failed = 0;
   const sweepTasks = [];
   for (const kw of keywords) {
     for (let pageNo = 1; pageNo <= 5; pageNo++) {
@@ -245,13 +146,13 @@ export async function fetchEumNationwideSupplement(keywords, failedMunicipalitie
         if (matched.length === 0) continue;
         const muni = matchMunicipalityFromText(r.org || r.department, r.noticeNo, r.title);
         if (!muni) continue;
-        const item = makeEumNotice(muni, r, matched);
+        const item = makeEumNotice(muni, r, matched, keywords);
         if (!item.date) continue;
         if (!collected.has(item.id)) nationwideCount++;
         collected.set(item.id, item);
       }
     } catch {
-
+      failed++;
     }
   });
 
@@ -289,14 +190,14 @@ export async function fetchEumNationwideSupplement(keywords, failedMunicipalitie
               foundForMuni = true;
               for (const r of latestRows) {
                 const matched = matchKeywords(`${r.title} ${r.noticeNo}`, keywords);
-                const item = makeEumNotice(muni, r, matched);
+                const item = makeEumNotice(muni, r, matched, keywords);
                 if (!item.date) continue;
                 collected.set(item.id, item);
               }
               break;
             }
           } catch {
-
+            failed++;
           }
         }
       }
@@ -312,12 +213,12 @@ export async function fetchEumNationwideSupplement(keywords, failedMunicipalitie
           for (const r of kwRows) {
             const matched = matchKeywords(`${r.title} ${r.noticeNo}`, keywords);
             if (matched.length === 0) continue;
-            const item = makeEumNotice(muni, r, matched);
+            const item = makeEumNotice(muni, r, matched, keywords);
             if (!item.date) continue;
             collected.set(item.id, item);
           }
         } catch {
-
+          failed++;
         }
       }
     });
@@ -325,7 +226,7 @@ export async function fetchEumNationwideSupplement(keywords, failedMunicipalitie
 
   const out = [...collected.values()];
   console.log(
-    `[eum-supplement] Collected ${out.length} gazettes from eum.go.kr (nationwide=${nationwideCount}, rescuedMunis=${rescuedMunis}/${failedMunicipalities.length}, transport=${detectedEumTransport})`
+    `[eum-supplement] Collected ${out.length} gazettes from eum.go.kr (nationwide=${nationwideCount}, rescuedMunis=${rescuedMunis}/${failedMunicipalities.length}, failedQueries=${failed})`
   );
   return out;
 }

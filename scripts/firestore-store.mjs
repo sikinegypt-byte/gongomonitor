@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import zlib from 'node:zlib';
 
 const METADATA_TOKEN_URL =
   'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
@@ -63,15 +62,12 @@ async function firestoreRequest(method, docPath, bodyObj = null) {
     body = JSON.stringify(bodyObj);
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
   const res = await fetch(docUrl(docPath), {
     method,
     headers,
     body,
-    signal: controller.signal,
+    signal: AbortSignal.timeout(15000),
   });
-  clearTimeout(timer);
 
   if (res.status === 404) {
     return null;
@@ -83,7 +79,12 @@ async function firestoreRequest(method, docPath, bodyObj = null) {
   return res.json();
 }
 
+// 자리 둘을 번갈아 쓴다. 저장이 중간에 끊겨도 latest_meta 가 가리키는 앞의 것은 온전히 남는다.
+const chunkPath = (slot, i) => `snapshots/latest_chunk_${slot}${i}`;
+
 export async function saveSnapshotToFirestore(gzipBuffer, meta) {
+  const before = await firestoreRequest('GET', 'snapshots/latest_meta');
+  const slot = before?.fields?.slot?.stringValue === 'a' ? 'b' : 'a';
   const chunkCount = Math.max(1, Math.ceil(gzipBuffer.length / CHUNK_SIZE_BYTES));
   const sha256 = crypto.createHash('sha256').update(gzipBuffer).digest('hex');
 
@@ -97,7 +98,7 @@ export async function saveSnapshotToFirestore(gzipBuffer, meta) {
         data: { bytesValue: slice.toString('base64') },
       },
     };
-    chunkWrites.push(firestoreRequest('PATCH', `snapshots/latest_chunk_${i}`, doc));
+    chunkWrites.push(firestoreRequest('PATCH', chunkPath(slot, i), doc));
   }
   await Promise.all(chunkWrites);
 
@@ -105,6 +106,7 @@ export async function saveSnapshotToFirestore(gzipBuffer, meta) {
     fields: {
       updatedAt: { stringValue: String(meta.updatedAt || '') },
       updatedAtKst: { stringValue: String(meta.updatedAtKst || '') },
+      slot: { stringValue: slot },
       chunkCount: { integerValue: String(chunkCount) },
       gzipBytes: { integerValue: String(gzipBuffer.length) },
       sha256: { stringValue: sha256 },
@@ -141,7 +143,7 @@ export async function loadSnapshotFromFirestore(currentUpdatedAt = '') {
 
   const chunkDocs = await Promise.all(
     Array.from({ length: meta.chunkCount }, (_, i) =>
-      firestoreRequest('GET', `snapshots/latest_chunk_${i}`)
+      firestoreRequest('GET', chunkPath(f.slot?.stringValue || '', i))
     )
   );
 
@@ -155,8 +157,9 @@ export async function loadSnapshotFromFirestore(currentUpdatedAt = '') {
   }
 
   const gzipBuffer = Buffer.concat(buffers);
-
-  zlib.gunzipSync(gzipBuffer);
+  if (meta.sha256 && crypto.createHash('sha256').update(gzipBuffer).digest('hex') !== meta.sha256) {
+    throw new Error('저장된 자료가 온전하지 않음');
+  }
 
   return { unchanged: false, gzipBuffer, meta };
 }

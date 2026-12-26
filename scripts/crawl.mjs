@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { MUNICIPALITIES, DEFAULT_KEYWORDS } from './municipalities.mjs';
 import { fetchPage, encodeEucKrPercent } from './http.mjs';
 import { hideSearchWords, maskWords, readShard, writeShard } from './private.mjs';
+import { kstDate } from './status.mjs';
 import {
   CONTROL_WORD,
   findPageParam,
@@ -26,7 +27,6 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
-const DEFAULT_DATA_FILE = path.join(ROOT_DIR, 'data', 'notices.json');
 
 const DAEJEON_HUB_URL =
   'https://www.daejeon.go.kr/drh/MediaList.do?notiType=NOTI_06&menuSeq=2564';
@@ -52,10 +52,12 @@ function parseArgs(argv) {
   return args;
 }
 
-function makeNoticeId(muniId, item) {
-  const keyBase = item.noticeNo
-    ? `${muniId}:${item.noticeNo}`
-    : `${muniId}:${item.date}:${item.title}`;
+// '제2026-10호'처럼 고시인지 공고인지 적히지 않은 번호는 서로 다른 글이 함께 쓸 수 있어 제목까지 본다.
+export function makeNoticeId(muniId, item) {
+  const no = item.noticeNo || '';
+  const keyBase = /고시|공고/.test(no)
+    ? `${muniId}:${no}`
+    : `${muniId}:${no || item.date}:${item.title}`;
   const hash = crypto.createHash('sha1').update(keyBase).digest('hex').slice(0, 12);
   return `${muniId}-${hash}`;
 }
@@ -100,6 +102,13 @@ function buildSaeolFormString({
   return pairs.map(([k, v]) => `${encodeURIComponent(k)}=${encode(v)}`).join('&');
 }
 
+const SAEOL_PATH = '/emwp/gov/mogaha/ntis/web/ofr/action/OfrAction.do';
+
+/** 사람이 열어 볼 목록 주소. 방금 목록을 준 조건 그대로 적는다. */
+export function saeolListPage(origin, { variant, seCode }) {
+  return `${origin}${SAEOL_PATH}?${buildSaeolFormString({ ...variant, seCode, pageSize: 20 })}`;
+}
+
 const SAEOL_VARIANTS = [
   { subCheck: 'Y', listGubun: 'A' },
   { subCheck: 'N', listGubun: 'A' },
@@ -113,7 +122,7 @@ const SAEOL_MAX_PAGES = 6;
 
 async function requestSaeol(ctx, opts) {
   const { protocol, host, cookies } = ctx;
-  const actionUrl = `${protocol}://${host}/emwp/gov/mogaha/ntis/web/ofr/action/OfrAction.do`;
+  const actionUrl = `${protocol}://${host}${SAEOL_PATH}`;
   const charset = opts.charset || 'utf-8';
   const res = await fetchPage(actionUrl, {
     method: 'POST',
@@ -223,14 +232,15 @@ async function listSaeol(ctx, src, errors) {
     : null;
 }
 
-async function fetchSaeolSource(src, keywords) {
+async function fetchSaeolSource(src, keywords, keep) {
   const errors = [];
   for (const protocol of [src.protocol || 'https', ...(src.fallbackProtocols || [])]) {
     const ctx = { protocol, host: src.host, cookies: new Map() };
     try {
       const list = await listSaeol(ctx, src, errors);
       if (!list) continue;
-      const endpoint = `${protocol}://${src.host}`;
+      const endpoint = saeolListPage(`${protocol}://${src.host}`, list);
+      keep(list.items, endpoint);
       if (!isFreshList(list.items)) return { items: list.items, endpoint, search: null };
       const search = await searchSaeol(ctx, list, keywords);
       return { items: [...list.items, ...search.items], endpoint, search };
@@ -285,7 +295,7 @@ function extractPrioritizedIframes(html = '', baseUrl = '') {
   return iframes.sort((a, b) => b.score - a.score).map((x) => x.url);
 }
 
-async function openBoard(url, mode, cookies, keywords) {
+async function openBoard(url, mode, cookies, keywords, keep) {
   const res = await fetchPage(url, { cookies, followClientRedirects: true });
   if (isBlockedPage(res.html)) throw new Error(BLOCKED_NOTE);
   if (!res.ok) throw new Error(`HTTP ${res.statusCode} from ${url}`);
@@ -302,7 +312,8 @@ async function openBoard(url, mode, cookies, keywords) {
             protocol: u.protocol.replace(':', ''),
             seCode: u.searchParams.get('not_ancmt_se_code') || undefined,
           },
-          keywords
+          keywords,
+          keep
         );
         return { kind: 'done', result };
       }
@@ -398,11 +409,12 @@ function encodePairs(pairs, charset) {
   return pairs.map(([k, v]) => `${encodeURIComponent(k)}=${enc(v)}`).join('&');
 }
 
-async function readBoard(url, { mode = 'generic', searchParam = '', keywords }) {
+async function readBoard(url, { mode = 'generic', searchParam = '', keywords, keep }) {
   const cookies = new Map();
-  const board = await openBoard(url, mode, cookies, keywords);
+  const board = await openBoard(url, mode, cookies, keywords, keep);
   if (board.kind === 'done') return board.result;
   const endpoint = board.url;
+  keep(board.items, endpoint);
   if (!isFreshList(board.items)) return { items: board.items, endpoint, search: null };
 
   let search = { ok: false, reason: '검색창을 찾지 못함', items: [] };
@@ -429,11 +441,12 @@ async function readBoard(url, { mode = 'generic', searchParam = '', keywords }) 
   return { items: [...board.items, ...extra], endpoint, search };
 }
 
-async function fetchGenericSource(src, keywords) {
+async function fetchGenericSource(src, keywords, keep) {
   return readBoard(src.url, {
     mode: src.type === 'chungnam-sap' ? 'chungnam-sap' : 'generic',
     searchParam: src.searchParam,
     keywords,
+    keep,
   });
 }
 
@@ -487,7 +500,7 @@ export function findMainLinks(html, baseUrl) {
   return [...out].sort((a, b) => /\/www\.|\/www\//.test(b) - /\/www\.|\/www\//.test(a)).slice(0, 2);
 }
 
-async function fetchHomepageDiscoverSource(src, keywords) {
+async function fetchHomepageDiscoverSource(src, keywords, keep) {
   const home = await fetchPage(src.url, { followClientRedirects: true });
   if (isBlockedPage(home.html)) throw new Error(BLOCKED_NOTE);
   if (!home.ok) throw new Error(`Homepage HTTP ${home.statusCode} from ${src.url}`);
@@ -503,7 +516,7 @@ async function fetchHomepageDiscoverSource(src, keywords) {
   let best = null;
   for (const cand of links.slice(0, 4)) {
     try {
-      const got = await readBoard(cand, { keywords });
+      const got = await readBoard(cand, { keywords, keep });
       if (gradeOf(got) === 'ok') return got;
       if (!best || (gradeOf(got) === 'partial' && gradeOf(best) === 'stale')) best = got;
     } catch (err) {
@@ -588,7 +601,7 @@ export function parseDamyangJson(text) {
   }));
 }
 
-async function fetchDamyangSource(src, keywords) {
+async function fetchDamyangSource(src, keywords, keep) {
   const askPage = async (word, listGubun, page) => {
     const u = new URL('/eminwon/getSearchList', src.url);
     u.search = new URLSearchParams({
@@ -622,6 +635,7 @@ async function fetchDamyangSource(src, keywords) {
     return lists.flat().sort((a, b) => b.date.localeCompare(a.date));
   };
   const items = await ask('');
+  keep(items, src.url);
   const search = await searchAll(ask, keywords, items);
   return { items: [...items, ...search.items], endpoint: src.url, search };
 }
@@ -649,6 +663,19 @@ export async function crawlMunicipality(muni, keywords) {
   let endpoint = '';
   let note = '';
   const rank = { error: 0, stale: 1, partial: 2, ok: 3 };
+  const accept = (got) => {
+    collected.push(...got.items);
+    const g = gradeOf(got);
+    if (rank[g] <= rank[grade]) return;
+    grade = g;
+    endpoint = got.endpoint;
+    note =
+      g === 'stale'
+        ? `게시판이 ${newestDate(got.items) || '날짜 없음'}에서 멈춰 있음`
+        : g === 'partial'
+          ? `낱말 검색은 확인 못 함 | ${got.search?.reason || ''}`
+          : '';
+  };
   const isBoard = (s) => s.type === 'generic-table' || s.type === 'chungnam-sap';
 
   for (let i = 0; i < muni.sources.length; i++) {
@@ -658,25 +685,20 @@ export async function crawlMunicipality(muni, keywords) {
       if (!(isBoard(src) && isBoard(muni.sources[i - 1]))) continue;
     }
     if (Date.now() - startedAt > MUNI_LIMIT_MS) break;
+    let list = null;
+    const keep = (items, url) => {
+      list = { items, endpoint: url, search: { ok: false, reason: '검색이 시간 안에 끝나지 않음' } };
+    };
     try {
       const got = await withLimit(
-        (SOURCE_READERS[src.type] || fetchGenericSource)(src, keywords),
+        (SOURCE_READERS[src.type] || fetchGenericSource)(src, keywords, keep),
         startedAt + MUNI_LIMIT_MS - Date.now()
       );
-      collected.push(...got.items);
-      const g = gradeOf(got);
-      if (rank[g] > rank[grade]) {
-        grade = g;
-        endpoint = got.endpoint;
-        note =
-          g === 'stale'
-            ? `게시판이 ${newestDate(got.items) || '날짜 없음'}에서 멈춰 있음`
-            : g === 'partial'
-              ? `낱말 검색은 확인 못 함 | ${got.search?.reason || ''}`
-              : '';
-      }
+      accept(got);
     } catch (err) {
       errors.push(err.message);
+      // 목록은 읽었는데 낱말 검색이 오래 걸려 끊긴 것이면 읽은 목록이라도 쓴다.
+      if (list) accept(list);
     }
   }
 
@@ -697,7 +719,8 @@ export async function crawlMunicipality(muni, keywords) {
         noticeNo: raw.noticeNo || '',
         title: raw.title,
         department: raw.department || '',
-        date: raw.date || nowIso.slice(0, 10),
+        date: raw.date || kstDate(),
+        ...(raw.date ? {} : { dateUnknown: true }),
         url: hideSearchWords(raw.url || muni.homepage, keywords),
         matchedKeywords,
         ...(raw.viaKeywords ? { viaKeywords: raw.viaKeywords } : {}),
@@ -831,11 +854,15 @@ async function main() {
   );
 
   if (targets.length === 0) {
+    if (args.retryFrom) {
+      console.log('[gongomonitor] 다시 읽을 지자체 없음');
+      return;
+    }
     throw new Error(`No municipalities matched shard "${args.shard}"`);
   }
 
   console.log(
-    `[gosi-monitor] Starting crawl${args.shard ? ` [shard=${args.shard}]` : ''} for ${
+    `[gongomonitor] Starting crawl${args.shard ? ` [shard=${args.shard}]` : ''} for ${
       targets.length
     } municipalities (concurrency=${CONCURRENCY})`
   );
@@ -859,97 +886,16 @@ async function main() {
     );
   }
 
-  if (args.shard || args.out) {
-    const outFile = path.resolve(ROOT_DIR, args.out || `shards/shard-${args.shard}.json`);
-    const shardPayload = {
-      shard: args.shard || 'all',
-      updatedAt: new Date().toISOString(),
-      elapsedMs: Date.now() - startedAt,
-      sources: results.map((r) => r.sourceStatus),
-      notices: results.flatMap((r) => r.notices),
-    };
-    await writeShard(outFile, shardPayload);
-    const okCount = shardPayload.sources.filter((s) => s.status === 'ok').length;
-    console.log(
-      `[gosi-monitor] Shard "${shardPayload.shard}" done in ${shardPayload.elapsedMs}ms: ${okCount}/${targets.length} OK, ${shardPayload.notices.length} raw notices -> ${outFile}`
-    );
-    return;
-  }
-
-  let existing = null;
-  try {
-    existing = JSON.parse(await fs.readFile(DEFAULT_DATA_FILE, 'utf-8'));
-  } catch {
-    existing = null;
-  }
-
-  const merged = new Map();
-  for (const n of existing?.notices || []) {
-    merged.set(n.id, n);
-  }
-  for (const r of results) {
-    for (const notice of r.notices) {
-      const prev = merged.get(notice.id);
-      merged.set(
-        notice.id,
-        prev ? { ...notice, firstSeenAt: prev.firstSeenAt || notice.firstSeenAt } : notice
-      );
-    }
-  }
-
-  const finalNotices = pruneAndSortNotices(merged, keywords);
-  const retainedMatchByMuni = new Map();
-  for (const n of finalNotices) {
-    if (n.matchedKeywords.length > 0) {
-      retainedMatchByMuni.set(
-        n.municipalityId,
-        (retainedMatchByMuni.get(n.municipalityId) || 0) + 1
-      );
-    }
-  }
-
-  const sources = results.map((r) => ({
-    ...r.sourceStatus,
-    matchedCount: retainedMatchByMuni.get(r.sourceStatus.id) || 0,
-  }));
-  const okCount = sources.filter((s) => s.status === 'ok').length;
-  const matchedTotal = finalNotices.filter((n) => n.matchedKeywords.length > 0).length;
-  const todayKst = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
-  const todayMatched = finalNotices.filter(
-    (n) => n.matchedKeywords.length > 0 && n.date === todayKst
-  ).length;
-
+  const outFile = path.resolve(ROOT_DIR, args.out || `shards/${args.shard || 'all'}.json`);
   const payload = {
     updatedAt: new Date().toISOString(),
-    updatedAtKst: new Intl.DateTimeFormat('ko-KR', {
-      timeZone: 'Asia/Seoul',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).format(new Date()),
-    keywords,
-    summary: {
-      totalMunicipalities: sources.length,
-      basicMunicipalities: sources.filter((s) => s.tier === 'basic').length,
-      okMunicipalities: okCount,
-      errorMunicipalities: sources.length - okCount,
-      totalNotices: finalNotices.length,
-      matchedNotices: matchedTotal,
-      todayMatched,
-      elapsedMs: Date.now() - startedAt,
-    },
-    sources,
-    notices: finalNotices,
+    sources: results.map((r) => r.sourceStatus),
+    notices: results.flatMap((r) => r.notices),
   };
-
-  await fs.mkdir(path.dirname(DEFAULT_DATA_FILE), { recursive: true });
-  await fs.writeFile(DEFAULT_DATA_FILE, JSON.stringify(payload), 'utf-8');
-
+  await writeShard(outFile, payload);
+  const okCount = payload.sources.filter((s) => s.status === 'ok').length;
   console.log(
-    `[gosi-monitor] Done in ${payload.summary.elapsedMs}ms: ${okCount}/${sources.length} sources OK, ${finalNotices.length} notices (${matchedTotal} matched).`
+    `[gongomonitor] Shard "${args.shard || 'all'}" done in ${Date.now() - startedAt}ms: ${okCount}/${targets.length} OK, ${payload.notices.length} raw notices -> ${outFile}`
   );
 }
 
@@ -958,7 +904,7 @@ const isDirectRun =
 
 if (isDirectRun) {
   main().then(() => process.exit(0)).catch((err) => {
-    console.error('[gosi-monitor] Fatal error:', err);
+    console.error('[gongomonitor] Fatal error:', err);
     process.exit(1);
   });
 }

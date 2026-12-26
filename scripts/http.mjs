@@ -57,16 +57,20 @@ const DEFAULT_HEADERS = {
   Connection: 'close',
 };
 
+// 게시판 한 쪽이 이보다 크면 잘못된 응답으로 보고 받지 않는다.
+const MAX_PAGE_BYTES = 20 * 1024 * 1024;
+
 function decompressBuffer(buffer, encoding) {
+  const limit = { maxOutputLength: MAX_PAGE_BYTES };
   const enc = (encoding || '').toLowerCase();
   try {
-    if (enc.includes('gzip')) return zlib.gunzipSync(buffer);
-    if (enc.includes('br')) return zlib.brotliDecompressSync(buffer);
+    if (enc.includes('gzip')) return zlib.gunzipSync(buffer, limit);
+    if (enc.includes('br')) return zlib.brotliDecompressSync(buffer, limit);
     if (enc.includes('deflate')) {
       try {
-        return zlib.inflateSync(buffer);
+        return zlib.inflateSync(buffer, limit);
       } catch {
-        return zlib.inflateRawSync(buffer);
+        return zlib.inflateRawSync(buffer, limit);
       }
     }
   } catch {
@@ -280,7 +284,12 @@ export async function fetchPage(url, options = {}) {
           const chunks = [];
           res.on('error', reject);
           res.on('aborted', () => reject(new Error('response aborted')));
-          res.on('data', (chunk) => chunks.push(chunk));
+          let size = 0;
+          res.on('data', (chunk) => {
+            size += chunk.length;
+            if (size > MAX_PAGE_BYTES) req.destroy(new Error('응답이 너무 큼'));
+            else chunks.push(chunk);
+          });
           res.on('end', () => {
             resolve({
               statusCode: res.statusCode || 0,

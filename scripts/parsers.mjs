@@ -42,23 +42,24 @@ export function stripTags(html = '') {
     .trim();
 }
 
+const dateText = (y, m, d) =>
+  Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31
+    ? `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`
+    : '';
+
 export function normalizeDate(raw = '') {
   const text = String(raw).trim();
   const m = text.match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
   if (m) {
-    return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    return dateText(m[1], m[2], m[3]);
   }
   const compact = text.match(/\b(20\d{2})(\d{2})(\d{2})\b/);
   if (compact) {
-    return `${compact[1]}-${compact[2]}-${compact[3]}`;
+    return dateText(compact[1], compact[2], compact[3]);
   }
   const shortY = text.match(/\b(2\d)\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})\b/);
   if (shortY) {
-    const mm = Number(shortY[2]);
-    const dd = Number(shortY[3]);
-    if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
-      return `20${shortY[1]}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
-    }
+    return dateText(`20${shortY[1]}`, shortY[2], shortY[3]);
   }
   return '';
 }
@@ -184,6 +185,38 @@ function resolveLink(href, baseUrl) {
   }
 }
 
+function isNoticeNoLike(text = '') {
+  return /^(?:[가-힣a-zA-Z0-9()·\s]{0,24}(?:고시|공고)\s*)?제\s*20\d{2}\s*[-–]\s*\d+\s*호$/.test(text.trim());
+}
+
+const HEADER_WORDS = new Set([
+  '제목', '건명', '공고명', '고시공고번호', '고시번호', '공고번호', '고시공고구분',
+  '번호', '연번', 'NO', '담당부서', '부서', '부서명', '작성자', '작성부서',
+  '등록일', '등록일자', '게재일', '게재일자', '게재기간', '공고기간', '작성일',
+  '고시일', '공고일', '조회', '조회수', '첨부', '첨부파일', '파일', '구분', '분류',
+  '기관', '기관명', '자치구', '상태',
+]);
+
+function isHeaderOnlyTitle(title = '') {
+  const words = title.split(/[\s/|·,-]+/).filter(Boolean);
+  return words.length > 0 && words.every((w) => HEADER_WORDS.has(w));
+}
+
+/** 제목 칸에 번호·날짜·표 머리글·깨진 글자가 들어온 것을 가린다. */
+export function isRealTitle(title = '', noticeNo = '') {
+  const t = String(title).trim();
+  return !(
+    !t ||
+    t === String(noticeNo).trim() ||
+    /^[\d,]+$/.test(t) ||
+    isNoticeNoLike(t) ||
+    (normalizeDate(t) && t.length <= 12) ||
+    isHeaderOnlyTitle(t) ||
+    /class\s*=\s*["']|"\s*>|<\s*[a-z/]/i.test(t) ||
+    /\uFFFD|[\uF900-\uFAFF]/.test(t + noticeNo)
+  );
+}
+
 function detectColumns(headerCells) {
   const map = { no: -1, noticeNo: -1, title: -1, dept: -1, date: -1, org: -1 };
   headerCells.forEach((cell, idx) => {
@@ -250,9 +283,6 @@ function parseRowHeuristically(row, colMap, options) {
     }
   }
 
-  const isNoticeNoLike = (s = '') =>
-    /^(?:[가-힣a-zA-Z0-9()·\s]{0,24}(?:고시|공고)\s*)?제\s*20\d{2}\s*[-–]\s*\d+\s*호$/.test(s.trim());
-
   let noticeNo = colMap.noticeNo >= 0 && cells[colMap.noticeNo] ? cells[colMap.noticeNo].text : '';
   if (!noticeNo) {
     const noCell = cells.find((c) => isNoticeNoLike(c.text));
@@ -291,23 +321,7 @@ function parseRowHeuristically(row, colMap, options) {
   }
 
   const title = (titleCell?.linkText || titleCell?.text || '').trim();
-  const HEADER_WORDS = new Set([
-    '제목', '건명', '공고명', '고시공고번호', '고시번호', '공고번호', '고시공고구분',
-    '번호', '연번', 'NO', '담당부서', '부서', '부서명', '작성자', '작성부서',
-    '등록일', '등록일자', '게재일', '게재일자', '게재기간', '공고기간', '작성일',
-    '고시일', '공고일', '조회', '조회수', '첨부', '첨부파일', '파일', '구분', '분류',
-    '기관', '기관명', '자치구', '상태',
-  ]);
-  const titleTokens = title.split(/[\s/|·,-]+/).filter(Boolean);
-  const isHeaderTitle = titleTokens.length > 0 && titleTokens.every((w) => HEADER_WORDS.has(w));
-  if (
-    !title ||
-    title.length < 2 ||
-    title === noticeNo ||
-    isNoticeNoLike(title) ||
-    isHeaderTitle ||
-    /class\s*=\s*["']|"\s*>|<\s*[a-z/]/i.test(title)
-  ) {
+  if (title.length < 2 || !isRealTitle(title, noticeNo)) {
     return null;
   }
 
@@ -421,22 +435,6 @@ function parseRowHeuristically(row, colMap, options) {
   };
 }
 
-const NOTICE_NO_LIKE_RE =
-  /^(?:[가-힣0-9()·\s]{0,24}(?:고시|공고)\s*)?제\s*20\d{2}\s*[-–]\s*\d+\s*호$/;
-
-const LIST_HEADER_WORDS = new Set([
-  '제목', '건명', '공고명', '고시공고번호', '고시번호', '공고번호', '고시공고구분',
-  '번호', '연번', 'NO', '담당부서', '부서', '부서명', '작성자', '작성부서',
-  '등록일', '등록일자', '게재일', '게재일자', '게재기간', '공고기간', '작성일',
-  '고시일', '공고일', '조회', '조회수', '첨부', '첨부파일', '파일', '구분', '분류',
-  '기관', '기관명', '자치구', '상태',
-]);
-
-function isHeaderOnlyTitle(title = '') {
-  const tokens = title.split(/[\s/|·,-]+/).filter(Boolean);
-  return tokens.length > 0 && tokens.every((w) => LIST_HEADER_WORDS.has(w));
-}
-
 function parseNoticeListFallback(html, options = {}) {
   const results = [];
   const seen = new Set();
@@ -464,7 +462,7 @@ function parseNoticeListFallback(html, options = {}) {
       if (
         lt.length >= 4 &&
         lt !== noticeNo &&
-        !NOTICE_NO_LIKE_RE.test(lt) &&
+        !isNoticeNoLike(lt) &&
         !isHeaderOnlyTitle(lt) &&
         !/^(?:이전글|다음글|목록|바로가기|상세보기|자세히보기)$/.test(lt)
       ) {
@@ -475,7 +473,7 @@ function parseNoticeListFallback(html, options = {}) {
     }
     if (!pickedLink) pickedLink = linkMatches[0];
 
-    if (!title || title.length < 4 || title === noticeNo || NOTICE_NO_LIKE_RE.test(title)) {
+    if (!title || title.length < 4 || title === noticeNo || isNoticeNoLike(title)) {
       title = text
         .replace(noticeNo, '')
         .replace(/20\d{2}[.\-/]\d{1,2}[.\-/]\d{1,2}/g, '')
@@ -484,13 +482,8 @@ function parseNoticeListFallback(html, options = {}) {
         .trim();
     }
     if (
-      !title ||
       title.length < 4 ||
-      title === noticeNo ||
-      NOTICE_NO_LIKE_RE.test(title) ||
-      (normalizeDate(title) && title.length <= 12) ||
-      isHeaderOnlyTitle(title) ||
-      /class\s*=\s*["']|"\s*>|<\s*[a-z/]/i.test(title) ||
+      !isRealTitle(title, noticeNo) ||
       /이전글|다음글|목록|바로가기/.test(title)
     ) {
       continue;

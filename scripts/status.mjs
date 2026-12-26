@@ -2,6 +2,24 @@ import { foldText } from './parsers.mjs';
 
 const CACHE_GRACE_MS = 5 * 3600 * 1000;
 
+export const kstDate = (at = new Date()) =>
+  new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(at);
+
+/** 앞서 모은 공고가 있으면 처음 본 때를 이어받는다. 게시판에 날짜가 없는 공고는 처음 본 날을 그대로 둔다. */
+export function addNotice(map, notice) {
+  const prev = map.get(notice.id);
+  map.set(
+    notice.id,
+    prev
+      ? {
+          ...notice,
+          date: notice.dateUnknown ? prev.date : notice.date,
+          firstSeenAt: prev.firstSeenAt || notice.firstSeenAt,
+        }
+      : notice
+  );
+}
+
 export const isDirect = (s) => s?.status === 'ok' || s?.status === 'partial';
 
 export const statusRank = (s) => ({ ok: 2, partial: 1 })[s?.status] || 0;
