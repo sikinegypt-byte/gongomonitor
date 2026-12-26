@@ -222,6 +222,7 @@ function detectColumns(headerCells) {
   headerCells.forEach((cell, idx) => {
     const t = cell.text.replace(/\s+/g, '');
     if (t === '번호' || t === '연번' || t === 'NO') map.no = idx;
+    else if (/번호.*제목/.test(t)) map.title = idx;
     else if (t.includes('고시공고번호') || t.includes('고시번호') || t.includes('공고번호')) {
       map.noticeNo = idx;
     } else if (t.includes('제목') || t.includes('건명') || t.includes('공고명')) {
@@ -290,13 +291,18 @@ function parseRowHeuristically(row, colMap, options) {
   }
 
   let titleCell = colMap.title >= 0 && cells[colMap.title] ? cells[colMap.title] : null;
+  // 한 칸에 공고번호와 제목이 함께 있고 제목에만 링크가 걸린 표.
+  const both = titleCell?.linkText && titleCell.text.match(/^(.{0,40}?(?:고시|공고)\s*제?\s*\d{4}\s*-\s*\d+\s*호)\s*(.+)$/);
+  const linkedTitle = both && titleCell.linkText.trim().startsWith(both[2].trim().slice(0, 10));
+  if (linkedTitle) noticeNo = both[1].trim();
   if (
-    !titleCell ||
+    !linkedTitle &&
+    (!titleCell ||
     !titleCell.text ||
     titleCell.text === noticeNo ||
     isNoticeNoLike(titleCell.text) ||
     /^[\d,]+$/.test(titleCell.text) ||
-    (normalizeDate(titleCell.text) && titleCell.text.length <= 12)
+    (normalizeDate(titleCell.text) && titleCell.text.length <= 12))
   ) {
     titleCell =
       cells.find(

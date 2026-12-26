@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseGyeonggiJson, parseYeonggwangJson } from '../scripts/crawl.mjs';
+import { findBoardLinks, looksLikeNotices, parseGyeonggiJson, parseYeonggwangJson } from '../scripts/crawl.mjs';
 import { parseNoticeTableHtml } from '../scripts/parsers.mjs';
 
 test('영광군·경기도 목록과 시·도 누리집의 원문 주소를 읽는다', () => {
@@ -39,4 +39,26 @@ test('단추로만 여는 시·도 게시판도 원문 주소를 만든다', () 
     read('https://www.daegu.go.kr/index.do?menu_id=1&menu_link=/front/daeguSidoGosi/daeguSidoGosiList.do', "fn_goLinkView('56', 'A')"),
     /daeguSidoGosiView\.do&sno=56&gosi_gbn=A$/
   );
+});
+
+test('공고번호와 제목이 한 칸에 있어도 부서 이름을 제목으로 읽지 않는다', () => {
+  const row = (n) =>
+    `<tr><td>${n}</td><td>가나시 공고 제2026-${n}호 <br><a href="./view.do?no=${n}">도로 개설 보상계획 열람 공고</a></td><td>도로과</td><td>2026-12-24</td></tr>`;
+  const html = `<table><thead><tr><th>번호</th><th>고시공고번호 / 제목</th><th>담당부서</th><th>등록일</th></tr></thead><tbody>${row(12)}${row(13)}</tbody></table>`;
+  const [first] = parseNoticeTableHtml(html, { baseUrl: 'https://www.example.go.kr/www/list.do' });
+  assert.equal(first.title, '도로 개설 보상계획 열람 공고');
+  assert.equal(first.noticeNo, '가나시 공고 제2026-12호');
+  assert.equal(first.department, '도로과');
+});
+
+test('메뉴 경로나 되풀이되는 부서 이름은 공고 목록으로 보지 않는다', () => {
+  const rows = (...titles) => titles.map((title) => ({ title, noticeNo: '', date: '2026-12-24' }));
+  assert.equal(looksLikeNotices(rows('소식 > 시정소식 > 공고/고시', '복지 > 분묘개장 공고')), false);
+  assert.equal(looksLikeNotices(rows('도로과', '도로과', '공원과')), false);
+  assert.equal(looksLikeNotices(rows('실시계획 인가 고시', '보상계획 열람 공고')), true);
+});
+
+test('통합검색 화면과 다른 기관 누리집은 게시판 후보에 넣지 않는다', () => {
+  const html = `<a href="/search.web?sstring=x">공고</a><a href="https://council.example.go.kr/list.do">공고</a><a href="https://www.other.go.kr/gosi/list.do">고시공고</a><a href="/gosi/list.do">고시/공고</a>`;
+  assert.deepEqual(findBoardLinks(html, 'https://www.example.go.kr/'), ['https://www.example.go.kr/gosi/list.do']);
 });
