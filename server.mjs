@@ -117,7 +117,7 @@ async function loadLocalFallbackSnapshot() {
 
 async function refreshSnapshotFromFirestore(force = false) {
   const now = Date.now();
-  if (!force && now - lastFirestoreCheckMs < FIRESTORE_POLL_TTL_MS) {
+  if (!force && liveSnapshot.publicGzipBuffer && now - lastFirestoreCheckMs < FIRESTORE_POLL_TTL_MS) {
     return;
   }
   if (inflightFirestoreRefresh) {
@@ -140,8 +140,11 @@ async function refreshSnapshotFromFirestore(force = false) {
           meta: result.meta,
         };
       }
-    } catch {
-      lastFirestoreCheckMs = Date.now();
+    } catch (err) {
+      if (liveSnapshot.publicGzipBuffer) {
+        lastFirestoreCheckMs = Date.now();
+      }
+      console.warn('[gongomonitor] Firestore refresh failed:', err.message);
     } finally {
       inflightFirestoreRefresh = null;
     }
@@ -275,7 +278,7 @@ async function handlePrivateSnapshotGet(req, res) {
 }
 
 async function handleNoticesGet(req, res) {
-  await refreshSnapshotFromFirestore(false);
+  await refreshSnapshotFromFirestore(!liveSnapshot.publicGzipBuffer);
   if (!liveSnapshot.publicGzipBuffer) {
     await loadLocalFallbackSnapshot();
   }

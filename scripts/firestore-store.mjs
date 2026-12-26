@@ -31,7 +31,7 @@ async function getAccessToken() {
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
+    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(METADATA_TOKEN_URL, {
       headers: { 'Metadata-Flavor': 'Google' },
       signal: controller.signal,
