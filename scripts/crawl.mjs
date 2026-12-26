@@ -38,6 +38,7 @@ const CONCURRENCY = 12;
 const LIST_FALLBACK_PAGES = 5;
 
 const MUNI_LIMIT_MS = 120 * 1000;
+const HEDGE_MS = 30 * 1000;
 const RUN_LIMIT_MS = 6 * 60 * 1000;
 const SEARCH_MAX_PAGES = 6;
 
@@ -198,7 +199,9 @@ async function listSaeol(ctx, src, errors) {
     { variant: SAEOL_VARIANTS[0], seCode: '01' },
   ];
   let stale = null;
-  for (const at of attempts) {
+  let narrowed = false;
+  for (let i = 0; i < attempts.length; i++) {
+    const at = attempts[i];
     try {
       const { items, charset } = await requestSaeol(ctx, { ...at.variant, seCode: at.seCode });
       if (items.length > 0) {
@@ -210,6 +213,12 @@ async function listSaeol(ctx, src, errors) {
       errors.push(`${ctx.host} [se=${at.seCode}] 0 rows`);
     } catch (err) {
       errors.push(`${ctx.protocol}://${ctx.host} (${err.message})`);
+      // 여섯 종류를 한꺼번에 물으면 막고 고시·공고만 물으면 여는 곳이 있어, 막히면 그 둘만 한 번 더 묻는다.
+      if (err.message === BLOCKED_NOTE && !narrowed) {
+        narrowed = true;
+        attempts.splice(0, attempts.length, at, { variant: SAEOL_VARIANTS[0], seCode: '01,04' });
+        continue;
+      }
       if (!/^HTTP /.test(err.message)) throw err;
     }
   }
@@ -716,6 +725,27 @@ function fetchYeonggwangSource(src, keywords, keep) {
   return readPagedBoard(src.url, ask, keywords, keep);
 }
 
+export function parseChuncheonJson(json) {
+  return (json?.noticeList || []).map((r) => ({
+    noticeNo: String(r.notAncmtRegNo || '').trim(),
+    title: decodeHtmlEntities(String(r.notAncmtSj || '')).trim(),
+    department: String(r.depNm || '').trim(),
+    date: normalizeDate(r.pbsHopYmd),
+    url: `https://www.chuncheon.go.kr/cityhall/administrative-info/notice-info/notice-announcement/view/?notAncmtMgtNo=${r.notAncmtMgtNo}`,
+  }));
+}
+
+function fetchChuncheonSource(src, keywords, keep) {
+  const ask = async (word, page) => {
+    const u = new URL('/_chuncheon/noticeList.do', src.url);
+    u.search = new URLSearchParams({ pageIndex: String(page), searchWrd: word, searchCnd: 'SJ' }).toString();
+    const json = await askJson(u.toString(), { headers: { 'X-Requested-With': 'XMLHttpRequest', Referer: src.url } });
+    const rows = parseChuncheonJson(json);
+    return { rows, more: rows.length > 0 && page * 10 < Number(json.total) };
+  };
+  return readPagedBoard(src.url, ask, keywords, keep);
+}
+
 export function parseGyeonggiJson(json) {
   return (json?.items || []).map((r) => ({
     noticeNo: '',
@@ -749,6 +779,7 @@ function fetchGyeonggiSource(src, keywords, keep) {
 const SOURCE_READERS = {
   yeonggwang: fetchYeonggwangSource,
   gyeonggi: fetchGyeonggiSource,
+  chuncheon: fetchChuncheonSource,
   damyang: fetchDamyangSource,
   saeol: fetchSaeolSource,
   'daejeon-hub': (src, keywords) => fetchDaejeonHubForDistrict(src.filterGu, keywords),
@@ -788,12 +819,8 @@ export async function crawlMunicipality(muni, keywords) {
   };
   const isBoard = (s) => s.type === 'generic-table' || s.type === 'chungnam-sap';
 
-  for (let i = 0; i < muni.sources.length; i++) {
-    const src = muni.sources[i];
-    if (grade === 'ok' && !src.alwaysSupplement) {
-      if (!(isBoard(src) && isBoard(muni.sources[i - 1]))) continue;
-    }
-    if (Date.now() - startedAt > MUNI_LIMIT_MS) break;
+  const readSource = async (src) => {
+    if (Date.now() - startedAt > MUNI_LIMIT_MS) return;
     let list = null;
     const keep = (items, url) => {
       list = { items, endpoint: url, search: { ok: false, reason: '검색이 시간 안에 끝나지 않음' } };
@@ -809,7 +836,25 @@ export async function crawlMunicipality(muni, keywords) {
       // 목록은 읽었는데 낱말 검색이 오래 걸려 끊긴 것이면 읽은 목록이라도 쓴다.
       if (list) accept(list, src);
     }
+  };
+
+  const own = muni.sources.filter((s) => s.type !== 'homepage-discover');
+  const discover = muni.sources.find((s) => s.type === 'homepage-discover');
+  const readOwn = async () => {
+    for (let i = 0; i < own.length; i++) {
+      const more = own[i].alwaysSupplement || (isBoard(own[i]) && isBoard(own[i - 1] || {}));
+      if (grade === 'ok' && !fallback && !more) continue;
+      await readSource(own[i]);
+    }
+  };
+  // 정해 둔 게시판이 늦으면 다 기다리지 않고 누리집에서도 게시판을 함께 찾는다.
+  let ownDone = false;
+  const reading = readOwn().finally(() => (ownDone = true));
+  if (discover) {
+    await withLimit(reading, HEDGE_MS).catch(() => {});
+    if (grade !== 'ok') await readSource(discover);
   }
+  if (ownDone || grade !== 'ok') await reading;
 
   const durationMs = Date.now() - startedAt;
 

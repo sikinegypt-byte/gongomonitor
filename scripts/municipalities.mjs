@@ -229,18 +229,7 @@ export const MUNICIPALITIES = [
     ],
   }),
   basicMuni('gg-yongin', '경기', '용인시', ['yongin.go.kr']),
-  basicMuni('gg-goyang', '경기', '고양시', ['goyang.go.kr'], {
-    preSources: [
-      {
-        type: 'generic-table',
-        url: 'https://www.goyang.go.kr/www/link/BD_notice.do?se=01',
-      },
-      {
-        type: 'generic-table',
-        url: 'https://www.goyang.go.kr/www/link/BD_notice.do?se=04,05',
-      },
-    ],
-  }),
+  basicMuni('gg-goyang', '경기', '고양시', ['goyang.go.kr']),
   basicMuni('gg-hwaseong', '경기', '화성시', ['hscity.go.kr']),
   basicMuni('gg-seongnam', '경기', '성남시', ['seongnam.go.kr']),
   basicMuni('gg-bucheon', '경기', '부천시', ['bucheon.go.kr'], {
@@ -269,7 +258,8 @@ export const MUNICIPALITIES = [
     preSources: [
       {
         type: 'generic-table',
-        url: 'https://www.gimpo.go.kr/portal/sub.do?key=1002',
+        url: 'https://www.gimpo.go.kr/portal/ntfcPblancList.do?key=1004&cate_cd=1&searchCnd=not_ancmt_sj',
+        searchParam: 'searchKrwd',
       },
     ],
   }),
@@ -451,9 +441,8 @@ export const MUNICIPALITIES = [
   basicMuni('gw-chuncheon', '강원', '춘천시', ['chuncheon.go.kr'], {
     preSources: [
       {
-        type: 'generic-table',
+        type: 'chuncheon',
         url: 'https://www.chuncheon.go.kr/cityhall/administrative-info/notice-info/notice-announcement/',
-        searchParam: 'searchWrd',
       },
     ],
   }),
