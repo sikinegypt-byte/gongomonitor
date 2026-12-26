@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { MUNICIPALITIES, DEFAULT_KEYWORDS, REGIONS } from './municipalities.mjs';
 import { pruneAndSortNotices } from './crawl.mjs';
 import { fetchEumNationwideSupplement } from './eum-supplement.mjs';
+import { hideSearchWords, readShard } from './private.mjs';
 import { decideSource, dedupeNotices, isDirect, statusRank } from './status.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -104,6 +105,7 @@ async function main() {
       if (!fixedUrl) continue;
     }
     if (typeof fixedUrl === 'string') {
+      fixedUrl = hideSearchWords(fixedUrl, DEFAULT_KEYWORDS);
       if (fixedUrl.includes('OfrAction.do') && fixedUrl.includes('method=selectOfrNotAncmt')) {
         const want = SAEOL_Y_HOST.test(fixedUrl) ? 'Y' : 'N';
         fixedUrl = fixedUrl.replace(/([?&])subCheck=[YN]\b/, `$1subCheck=${want}`);
@@ -132,7 +134,7 @@ async function main() {
 
   let totalElapsedMs = 0;
   for (const file of shardFiles) {
-    const raw = JSON.parse(await fs.readFile(file, 'utf-8'));
+    const raw = await readShard(file);
     totalElapsedMs = Math.max(totalElapsedMs, Number(raw.elapsedMs) || 0);
     for (const s of raw.sources || []) {
 

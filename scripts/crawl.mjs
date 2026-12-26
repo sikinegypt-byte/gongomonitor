@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MUNICIPALITIES, DEFAULT_KEYWORDS } from './municipalities.mjs';
 import { fetchPage, encodeEucKrPercent } from './http.mjs';
+import { hideSearchWords, maskWords, readShard, writeShard } from './private.mjs';
 import {
   CONTROL_WORD,
   findPageParam,
@@ -697,7 +698,7 @@ export async function crawlMunicipality(muni, keywords) {
         title: raw.title,
         department: raw.department || '',
         date: raw.date || nowIso.slice(0, 10),
-        url: raw.url || muni.homepage,
+        url: hideSearchWords(raw.url || muni.homepage, keywords),
         matchedKeywords,
         ...(raw.viaKeywords ? { viaKeywords: raw.viaKeywords } : {}),
         firstSeenAt: nowIso,
@@ -732,9 +733,9 @@ export async function crawlMunicipality(muni, keywords) {
       searchChecked: grade === 'ok',
       count: notices.length,
       matchedCount,
-      endpoint: endpoint || muni.homepage,
+      endpoint: hideSearchWords(endpoint || muni.homepage, keywords),
       durationMs,
-      error: friendlyError,
+      error: maskWords(friendlyError, keywords),
     },
     notices,
   };
@@ -811,7 +812,7 @@ async function listUnread(dir) {
   const read = new Set();
   const names = await fs.readdir(dir, { recursive: true });
   for (const name of names.filter((n) => n.endsWith('.json'))) {
-    const { sources } = JSON.parse(await fs.readFile(path.join(dir, name), 'utf-8'));
+    const { sources } = await readShard(path.join(dir, name));
     for (const s of sources) if (s.status === 'ok') read.add(s.id);
   }
   return MUNICIPALITIES.map((m) => m.id).filter((id) => !read.has(id));
@@ -864,12 +865,10 @@ async function main() {
       shard: args.shard || 'all',
       updatedAt: new Date().toISOString(),
       elapsedMs: Date.now() - startedAt,
-      keywords,
       sources: results.map((r) => r.sourceStatus),
       notices: results.flatMap((r) => r.notices),
     };
-    await fs.mkdir(path.dirname(outFile), { recursive: true });
-    await fs.writeFile(outFile, JSON.stringify(shardPayload), 'utf-8');
+    await writeShard(outFile, shardPayload);
     const okCount = shardPayload.sources.filter((s) => s.status === 'ok').length;
     console.log(
       `[gosi-monitor] Shard "${shardPayload.shard}" done in ${shardPayload.elapsedMs}ms: ${okCount}/${targets.length} OK, ${shardPayload.notices.length} raw notices -> ${outFile}`
