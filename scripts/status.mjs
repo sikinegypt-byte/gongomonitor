@@ -1,0 +1,80 @@
+import { foldText } from './parsers.mjs';
+
+const CACHE_GRACE_MS = 5 * 3600 * 1000;
+
+export const isDirect = (s) => s?.status === 'ok' || s?.status === 'partial';
+
+export const statusRank = (s) => ({ ok: 2, partial: 1 })[s?.status] || 0;
+
+export function decideSource({ muni, current, prev, eumCount, matchedCount, nowMs }) {
+  const base = {
+    id: muni.id,
+    region: muni.region,
+    shard: muni.shard,
+    name: muni.name,
+    tier: muni.tier,
+    homepage: muni.homepage,
+    matchedCount,
+  };
+  if (isDirect(current)) return { ...current, ...base };
+
+  const failed = { count: 0, durationMs: 0, error: '이번 수집에서 빠짐', ...current };
+  const prevAt = Date.parse(prev?.lastOkAt || '');
+  const eumOnly = (prev?.endpoint || '').includes('eum.go.kr');
+  if (prev?.searchChecked && isDirect(prev) && nowMs - prevAt <= CACHE_GRACE_MS) {
+    return {
+      ...prev,
+      ...base,
+      error: `이번 회차에는 못 읽음, 5시간 안에 확인함 | ${failed.error}`,
+    };
+  }
+  return {
+    ...failed,
+    ...base,
+    status: eumCount > 0 ? 'eum' : 'error',
+    count: eumCount,
+    endpoint: muni.homepage,
+    lastOkAt: eumOnly ? undefined : prev?.lastOkAt,
+  };
+}
+
+const bareTitle = (t) => foldText(t).replace(/(\.{2,}|…)$/, '');
+
+export function dedupeNotices(notices) {
+  const kept = [];
+  const byDay = new Map();
+  for (const n of notices) {
+    const key = `${n.municipalityId}|${n.date}`;
+    const day = byDay.get(key) || [];
+    byDay.set(key, day);
+    const t = bareTitle(n.title);
+    const no = foldText(n.noticeNo);
+    const at = day.findIndex(({ n: o, t: ot, no: ono }) => {
+      if (no && ono && no !== ono) return false;
+      if (!no && !ono && n.url !== o.url && t === ot) return false;
+      if (n.sourceTag !== o.sourceTag) return false;
+      return t.length >= 8 && ot.length >= 8 && (t.startsWith(ot) || ot.startsWith(t));
+    });
+    if (at < 0) {
+      day.push({ n, t, no, i: kept.length });
+      kept.push(n);
+      continue;
+    }
+    const old = day[at];
+    const first = (old.n.firstSeenAt || '') <= (n.firstSeenAt || '') ? old.n : n;
+    const full = t.length > old.t.length ? n : old.n;
+    const merged = {
+      ...full,
+      id: first.id,
+      firstSeenAt: first.firstSeenAt,
+      noticeNo: old.n.noticeNo || n.noticeNo,
+      department: full.department || old.n.department || n.department,
+      matchedKeywords: [...new Set([...old.n.matchedKeywords, ...n.matchedKeywords])],
+    };
+    const via = [...new Set([...(old.n.viaKeywords || []), ...(n.viaKeywords || [])])];
+    if (via.length > 0) merged.viaKeywords = via;
+    kept[old.i] = merged;
+    day[at] = { n: merged, t: bareTitle(merged.title), no: foldText(merged.noticeNo), i: old.i };
+  }
+  return kept;
+}

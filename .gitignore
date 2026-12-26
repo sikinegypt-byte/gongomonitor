@@ -1,0 +1,9 @@
+node_modules/
+data/
+shards/
+retry/
+.env
+.env.*
+.firebaserc
+.DS_Store
+*.log

@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { matchKeywords, parseNoticeTableHtml } from '../scripts/parsers.mjs';
+import { findPageParam, findPager, findSearchForm, judgeSearch, searchAll } from '../scripts/search.mjs';
+import { findBoardLinks, findMainLinks, gradeOf, parseDamyangJson } from '../scripts/crawl.mjs';
+import { decideSource, dedupeNotices } from '../scripts/status.mjs';
+
+const today = new Date().toISOString().slice(0, 10);
+const row = (title, date = today, noticeNo = '') => ({ title, date, noticeNo, url: `u/${title}` });
+
+test('matchKeywords normalizes full-width characters and spaces', () => {
+  assert.deepEqual(matchKeywords('ＡＢＣ 도시 계획 공고', ['abc', '도시계획']), ['abc', '도시계획']);
+});
+
+test('parseNoticeTableHtml selects title column in headerless table', () => {
+  const tr = (id, t) => `<tr><td onclick="searchDetail('${id}')">30059</td>
+    <td onclick="searchDetail('${id}')">AA시 공고 제2026-518호</td>
+    <td onclick="searchDetail('${id}')">${t}</td><td>행정과</td><td>2026-12-25</td></tr>`;
+  const items = parseNoticeTableHtml(`<table>${tr(58348, '지원사업 공모 계획 공고')}${tr(58349, '도로명주소 부여 고시')}${tr(58350, '공원 조성계획 열람공고')}</table>`, {
+    mode: 'saeol', host: 'h', baseUrl: 'https://h/',
+  });
+  assert.ok(items.some((i) => i.title === '도로명주소 부여 고시'));
+  assert.ok(items.every((i) => !/^\d+$/.test(i.title)));
+});
+
+test('judgeSearch detects ignored queries and matched results', () => {
+  const list = [row('가 공고'), row('도시계획 도로 공고'), row('나 공고'), row('다 공고...')];
+  assert.equal(judgeSearch(list, list, '도시계획').verdict, 'ignored');
+  assert.equal(judgeSearch([row('생산문서')], list, '공원조성').verdict, 'empty');
+  const hit = judgeSearch([row('도시계획 변경'), row('의견청취 공고[도로 개설 가나...')], list, '도시계획');
+  assert.equal(hit.verdict, 'ok');
+  assert.deepEqual(hit.items[1].viaKeywords, ['도시계획']);
+});
+
+test('searchAll verifies search functionality with control word when zero hits', async () => {
+  assert.equal((await searchAll(async () => [], ['도시계획'], [])).ok, false);
+  const real = await searchAll(async (w) => (w === '공고' ? [row('가 공고')] : []), ['도시계획'], []);
+  assert.equal(real.ok, true);
+  const broken = await searchAll(async () => { throw new Error('HTTP 500'); }, ['도시계획'], []);
+  assert.equal(broken.ok, false);
+});
+
+test('findSearchForm locates board search form and title filter', () => {
+  const f = findSearchForm(`<form action="/search/search.do"><input name="kw" type="text"></form>
+    <form action="?" method="post"><select name="skey"><option value="content">내용</option><option value="title">제목</option></select>
+    <input type="hidden" name="menu" value="3"><input type="text" name="sval" title="검색어"></form>`, 'https://a.kr/b.html');
+  assert.equal(f.field, 'sval');
+  assert.equal(f.method, 'POST');
+  assert.deepEqual(f.params, [['menu', '3'], ['skey', 'title']]);
+});
+
+test('findPager generates paged URLs', () => {
+  const h = "<a href='?a=1&amp;GotoPage=2'>2</a>";
+  assert.equal(findPageParam(h), 'GotoPage');
+  assert.equal(findPager(h, 'https://a.kr/b')(3), 'https://a.kr/b?a=1&GotoPage=3');
+});
+
+test('findBoardLinks prioritizes gosi/gonggo board links', () => {
+  const links = findBoardLinks('<a href="/x">분묘개장공고</a><a href="/y">일반공고</a><a href="/z">고시/공고</a>', 'https://a.kr/');
+  assert.deepEqual(links, ['https://a.kr/z', 'https://a.kr/y']);
+});
+
+test('gradeOf classifies stale, partial, and ok statuses', () => {
+  assert.equal(gradeOf({ items: [row('가', '2020-11-02')], search: { ok: true } }), 'stale');
+  assert.equal(gradeOf({ items: [row('가')], search: { ok: false } }), 'partial');
+  assert.equal(gradeOf({ items: [row('가')], search: { ok: true } }), 'ok');
+});
+
+test('decideSource classifies fallback and recency correctly', () => {
+  const muni = { id: 'a', name: 'AA시', region: '충남', homepage: 'https://a.kr' };
+  const now = Date.now();
+  const failed = { id: 'a', status: 'error', error: 'x' };
+  const pick = (o) => decideSource({ muni, current: failed, matchedCount: 0, eumCount: 0, nowMs: now, ...o }).status;
+  assert.equal(pick({ eumCount: 5 }), 'eum');
+  assert.equal(pick({}), 'error');
+  const prev = (h) => ({ status: 'ok', searchChecked: true, endpoint: 'https://a.kr', lastOkAt: new Date(now - h * 3600e3).toISOString() });
+  assert.equal(pick({ prev: prev(1) }), 'ok');
+  assert.equal(pick({ prev: prev(20) }), 'error');
+  assert.equal(pick({ prev: { ...prev(1), searchChecked: undefined } }), 'error');
+});
+
+test('dedupeNotices merges truncated duplicates while keeping distinct noticeNos', () => {
+  const n = (id, title, noticeNo, firstSeenAt) => ({ id, title, noticeNo, firstSeenAt, municipalityId: 'a', date: today, url: id, matchedKeywords: [] });
+  const out = dedupeNotices([
+    n('1', '도시계획시설 도로 개설 열람...', 'AA시 공고 제2026-1호', '2026-01-01'),
+    n('2', '도시계획시설 도로 개설 열람공고', '', '2026-01-02'),
+    n('3', '도시계획시설 도로 개설 열람공고', 'AA시 공고 제2026-2호', '2026-01-02'),
+  ]);
+  assert.equal(out.length, 2);
+  assert.equal(out[0].id, '1');
+  assert.equal(out[0].title, '도시계획시설 도로 개설 열람공고');
+});
+
+test('findMainLinks locates main municipal portal URL', () => {
+  const html = '<a href="https://tour.a.go.kr/tour/index.do">관광</a><a href="https://www.a.go.kr/www/index.do">시청</a><a href="https://b.kr/index.do">x</a>';
+  assert.deepEqual(findMainLinks(html, 'https://intro.a.go.kr/'), ['https://www.a.go.kr/www/index.do']);
+});
+
+test('parseDamyangJson parses JSON list payload', () => {
+  const [n] = parseDamyangJson(JSON.stringify({ RSLT_DATA: { searchList: { dataMap: [
+    { col0: '1', col2: 'AA군 공고 제2026-1호', col3: '군계획시설 열람공고', col4: '경제과', col5: '2026.12.24' },
+  ] } } }));
+  assert.equal(n.title, '군계획시설 열람공고');
+  assert.equal(n.date, '2026-12-24');
+});

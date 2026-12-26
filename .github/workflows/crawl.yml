@@ -1,0 +1,125 @@
+name: 전국 고시·공고 자동 수집
+
+on:
+  schedule:
+    - cron: '0 0-9 * * 1-5'
+  workflow_dispatch:
+
+concurrency:
+  group: gosi-crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl-mac:
+    name: 수집 (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Crawl
+        env:
+          ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
+        run: node scripts/crawl.mjs --only=cn-boryeong --out=shards/shard-mac.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shard-mac
+          path: shards/shard-mac.json
+          retention-days: 1
+
+  crawl:
+    name: 전국 수집
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run unit tests
+        run: npm test
+      - name: Crawl all regions
+        env:
+          ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
+        run: |
+          for shard in seoul-incheon gyeonggi chungcheong-gangwon busan-daegu-ulsan gyeongbuk-gyeongnam honam-jeju; do
+            (timeout 600 node scripts/crawl.mjs --shard=$shard --out=shards/$shard.json || echo "::warning::$shard failed") &
+          done
+          wait
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shard-all
+          path: shards/*.json
+          retention-days: 1
+
+  retry:
+    name: 재수집
+    needs: [crawl, crawl-mac]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          path: shards
+          pattern: shard-*
+      - name: Crawl remaining municipalities
+        env:
+          ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
+        run: timeout 600 node scripts/crawl.mjs --retry-from=shards --out=retry/retry-1.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shard-retry
+          path: retry/retry-1.json
+          retention-days: 1
+
+  merge:
+    name: 병합 및 실시간 반영
+    needs: [crawl, crawl-mac, retry]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          path: shards
+          pattern: shard-*
+      - name: Crawl remaining municipalities
+        continue-on-error: true
+        env:
+          ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
+        run: timeout 600 node scripts/crawl.mjs --retry-from=shards --out=shards/retry-2.json
+      - name: Merge shards
+        env:
+          ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
+          GOSI_CLOUD_RUN_URL: ${{ secrets.GOSI_CLOUD_RUN_URL }}
+          GOSI_INGEST_SECRET: ${{ secrets.GOSI_INGEST_SECRET }}
+        run: node scripts/merge-shards.mjs shards
+      - name: Push live snapshot
+        if: github.ref == 'refs/heads/main'
+        env:
+          GOSI_CLOUD_RUN_URL: ${{ secrets.GOSI_CLOUD_RUN_URL }}
+          GOSI_INGEST_SECRET: ${{ secrets.GOSI_INGEST_SECRET }}
+        run: |
+          if [ -z "$GOSI_CLOUD_RUN_URL" ] || [ -z "$GOSI_INGEST_SECRET" ]; then
+            echo "Live ingest secrets not configured; skipping."
+            exit 0
+          fi
+          gzip -c data/notices.json > /tmp/notices.json.gz
+          curl -fsS --retry 2 --max-time 30 \
+            -X POST \
+            -H "Authorization: Bearer ${GOSI_INGEST_SECRET}" \
+            -H "Content-Type: application/gzip" \
+            --data-binary @/tmp/notices.json.gz \
+            "${GOSI_CLOUD_RUN_URL%/}/api/ingest"
+          echo ""

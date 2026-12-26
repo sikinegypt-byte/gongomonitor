@@ -1,0 +1,16 @@
+{
+  "name": "gongomonitor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "전국 17개 시·도 · 229개 기초지자체 고시·공고 통합 모니터",
+  "scripts": {
+    "start": "node server.mjs",
+    "crawl": "node scripts/crawl.mjs",
+    "merge": "node scripts/merge-shards.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

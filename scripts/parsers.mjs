@@ -1,0 +1,610 @@
+const HTML_ENTITIES = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  middot: '·',
+  bull: '•',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  hellip: '…',
+  ndash: '–',
+  mdash: '—',
+};
+
+export function decodeHtmlEntities(str = '') {
+  return str
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&([a-z]+);/gi, (m, name) => HTML_ENTITIES[name.toLowerCase()] ?? m);
+}
+
+export function stripTags(html = '') {
+  return decodeHtmlEntities(
+    html
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeDate(raw = '') {
+  const text = String(raw).trim();
+  const m = text.match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
+  if (m) {
+    return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  }
+  const compact = text.match(/\b(20\d{2})(\d{2})(\d{2})\b/);
+  if (compact) {
+    return `${compact[1]}-${compact[2]}-${compact[3]}`;
+  }
+  const shortY = text.match(/\b(2\d)\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})\b/);
+  if (shortY) {
+    const mm = Number(shortY[2]);
+    const dd = Number(shortY[3]);
+    if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+      return `20${shortY[1]}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+    }
+  }
+  return '';
+}
+
+export function foldText(text) {
+  return String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+}
+
+export function matchKeywords(text, keywords) {
+  const haystack = foldText(text);
+  const matched = [];
+  for (const kw of keywords) {
+    const needle = foldText(kw);
+    if (!needle) continue;
+    if (haystack.includes(needle)) {
+      matched.push(kw);
+    }
+  }
+  return matched;
+}
+
+function extractAttr(tag, attrName) {
+  const re = new RegExp(`${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
+  const m = tag.match(re);
+  return m ? decodeHtmlEntities(m[1] ?? m[2] ?? m[3] ?? '') : '';
+}
+
+export function extractTables(html) {
+  const tables = [];
+  const tableRe = /<table\b[^>]*>([\s\S]*?)<\/table>/gi;
+  let tm;
+  while ((tm = tableRe.exec(html)) !== null) {
+    const tableBody = tm[1];
+    const rows = [];
+    const trRe = /<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi;
+    let rm;
+    while ((rm = trRe.exec(tableBody)) !== null) {
+      const trAttrs = rm[1] || '';
+      const trContent = rm[2] || '';
+      const cells = [];
+      const cellRe = /<(t[hd])\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+      let cm;
+      while ((cm = cellRe.exec(trContent)) !== null) {
+        const tag = cm[1].toLowerCase();
+        const raw = cm[3];
+        const aMatch = raw.match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
+        cells.push({
+          tag,
+          text: stripTags(raw),
+          raw,
+          attrs: cm[2] || '',
+          href: aMatch ? extractAttr(aMatch[1], 'href') : '',
+          onclick:
+            (aMatch ? extractAttr(aMatch[1], 'onclick') : '') ||
+            extractAttr(cm[2] || '', 'onclick'),
+          linkText: aMatch ? stripTags(aMatch[2]) : '',
+        });
+      }
+      if (cells.length > 0) {
+        rows.push({
+          cells,
+          onclick: extractAttr(trAttrs, 'onclick'),
+          isHeader: cells.every((c) => c.tag === 'th'),
+        });
+      }
+    }
+    if (rows.length > 0) {
+      tables.push(rows);
+    }
+  }
+  return tables;
+}
+
+const SAEOL_SUBCHECK_Y_HOSTS = /(?:^|\.)(?:gangseo\.seoul\.kr|gangseo\.eminwon\.seoul\.kr|mokpo\.go\.kr)$/i;
+
+function buildSaeolDetailUrl(mgtNo, { host, protocol = 'https', seCode = '01,02,03,04,05,06' }) {
+  const subCheck = SAEOL_SUBCHECK_Y_HOSTS.test(host || '') ? 'Y' : 'N';
+  const params = new URLSearchParams({
+    jndinm: 'OfrNotAncmtEJB',
+    context: 'NTIS',
+    method: 'selectOfrNotAncmt',
+    methodnm: 'selectOfrNotAncmtRegst',
+    homepage_pbs_yn: 'Y',
+    subCheck,
+    not_ancmt_se_code: seCode,
+    not_ancmt_mgt_no: String(mgtNo),
+  });
+  return `${protocol}://${host}/emwp/gov/mogaha/ntis/web/ofr/action/OfrAction.do?${params.toString()}`;
+}
+
+function extractSaeolMgtNo(str = '') {
+  if (!str) return '';
+  const paramMatch = str.match(/not_ancmt_mgt_no=(\d+)/i);
+  if (paramMatch) return paramMatch[1];
+  const fnMatch = str.match(
+    /(?:searchDetail|fnDetail|goDetail|selectDetail|viewDetail|fn_view|fnView|detailView)\s*\(\s*['"]?(\d{3,})['"]?/i
+  );
+  if (fnMatch) return fnMatch[1];
+  const anyNum = str.match(/['"](\d{4,})['"]/);
+  return anyNum ? anyNum[1] : '';
+}
+
+function resolveLink(href, baseUrl) {
+  if (!href) return '';
+  const trimmed = href.trim();
+  if (!trimmed || trimmed.startsWith('#') || /^javascript:/i.test(trimmed)) return '';
+  try {
+    return new URL(trimmed, baseUrl).toString().replace(/;jsessionid=[^?&#]+/i, '');
+  } catch {
+    return '';
+  }
+}
+
+function detectColumns(headerCells) {
+  const map = { no: -1, noticeNo: -1, title: -1, dept: -1, date: -1, org: -1 };
+  headerCells.forEach((cell, idx) => {
+    const t = cell.text.replace(/\s+/g, '');
+    if (t === '번호' || t === '연번' || t === 'NO') map.no = idx;
+    else if (t.includes('고시공고번호') || t.includes('고시번호') || t.includes('공고번호')) {
+      map.noticeNo = idx;
+    } else if (t.includes('제목') || t.includes('건명') || t.includes('공고명')) {
+      map.title = idx;
+    } else if (t.includes('기관') || t.includes('자치구')) {
+      map.org = idx;
+    } else if (t.includes('부서') || t.includes('작성자') || t.includes('담당')) {
+      map.dept = idx;
+    } else if (t.includes('등록일') || t.includes('게재일') || t.includes('작성일') || t.includes('고시일') || t.includes('일자')) {
+      map.date = idx;
+    }
+  });
+  return map;
+}
+
+function isNoticeTable(rows) {
+  if (rows.length < 2) return false;
+  const headerText = rows[0].cells.map((c) => c.text).join(' ');
+  if (
+    headerText.includes('고시') ||
+    headerText.includes('공고') ||
+    headerText.includes('제목') ||
+    headerText.includes('등록일') ||
+    headerText.includes('게재일')
+  ) {
+    return true;
+  }
+
+  return rows.some(
+    (r) =>
+      r.cells.length >= 3 &&
+      r.cells.some((c) => Boolean(normalizeDate(c.text))) &&
+      r.cells.some((c) => c.text.length >= 10)
+  );
+}
+
+function parseRowHeuristically(row, colMap, options) {
+  const cells = row.cells;
+  if (cells.length < 3) return null;
+
+  const fullRowText = cells.map((c) => c.text).join(' ');
+  if (
+    fullRowText.includes('등록된 게시물이 없습니다') ||
+    fullRowText.includes('조회된 데이터가 없습니다') ||
+    fullRowText.includes('검색 결과가 없습니다') ||
+    fullRowText.includes('게시글이 없습니다')
+  ) {
+    return null;
+  }
+
+  let date = colMap.date >= 0 && cells[colMap.date] ? normalizeDate(cells[colMap.date].text) : '';
+  if (!date) {
+    for (const c of cells) {
+      const d = normalizeDate(c.text);
+      if (d) {
+        date = d;
+        break;
+      }
+    }
+  }
+
+  let noticeNo = colMap.noticeNo >= 0 && cells[colMap.noticeNo] ? cells[colMap.noticeNo].text : '';
+  if (!noticeNo) {
+    const noCell = cells.find((c) => /제\s*20\d{2}\s*-\s*\d+\s*호/.test(c.text));
+    if (noCell) noticeNo = noCell.text;
+  }
+
+  const isNoticeNoLike = (s = '') =>
+    /^(?:[가-힣0-9()·\s]{0,24}(?:고시|공고)\s*)?제\s*20\d{2}\s*[-–]\s*\d+\s*호$/.test(s.trim());
+
+  let titleCell = colMap.title >= 0 && cells[colMap.title] ? cells[colMap.title] : null;
+  if (
+    !titleCell ||
+    !titleCell.text ||
+    titleCell.text === noticeNo ||
+    isNoticeNoLike(titleCell.text) ||
+    /^[\d,]+$/.test(titleCell.text) ||
+    (normalizeDate(titleCell.text) && titleCell.text.length <= 12)
+  ) {
+
+    titleCell =
+      cells.find(
+        (c) =>
+          (c.href || c.onclick) &&
+          c.text.length >= 4 &&
+          c.text !== noticeNo &&
+          !isNoticeNoLike(c.text) &&
+          !/^[\d,]+$/.test(c.text) &&
+          !(normalizeDate(c.text) && c.text.length <= 12)
+      ) ||
+      [...cells]
+        .filter(
+          (c) =>
+            c.text !== noticeNo &&
+            !isNoticeNoLike(c.text) &&
+            !normalizeDate(c.text) &&
+            !/^[\d,]+$/.test(c.text)
+        )
+        .sort((a, b) => b.text.length - a.text.length)[0];
+  }
+
+  const title = (titleCell?.linkText || titleCell?.text || '').trim();
+  const HEADER_WORDS = new Set([
+    '제목', '건명', '공고명', '고시공고번호', '고시번호', '공고번호', '고시공고구분',
+    '번호', '연번', 'NO', '담당부서', '부서', '부서명', '작성자', '작성부서',
+    '등록일', '등록일자', '게재일', '게재일자', '게재기간', '공고기간', '작성일',
+    '고시일', '공고일', '조회', '조회수', '첨부', '첨부파일', '파일', '구분', '분류',
+    '기관', '기관명', '자치구', '상태',
+  ]);
+  const titleTokens = title.split(/[\s/|·,-]+/).filter(Boolean);
+  const isHeaderTitle = titleTokens.length > 0 && titleTokens.every((w) => HEADER_WORDS.has(w));
+  if (
+    !title ||
+    title.length < 2 ||
+    title === noticeNo ||
+    isNoticeNoLike(title) ||
+    isHeaderTitle ||
+    /class\s*=\s*["']|"\s*>|<\s*[a-z/]/i.test(title)
+  ) {
+    return null;
+  }
+
+  let department = colMap.dept >= 0 && cells[colMap.dept] ? cells[colMap.dept].text : '';
+  const org = colMap.org >= 0 && cells[colMap.org] ? cells[colMap.org].text : '';
+
+  let url = '';
+  const onclickSource = [
+    titleCell?.onclick,
+    titleCell?.href,
+    row.onclick,
+    ...cells.map((c) => c.onclick),
+    ...cells.map((c) => c.href),
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const isSaeolPage =
+    options.mode === 'saeol' ||
+    /\/emwp\/.*(?:OfrAction\.do|OfrNotAncmt)/i.test(options.baseUrl || '');
+
+  if (isSaeolPage) {
+    const mgtNo = extractSaeolMgtNo(onclickSource);
+    if (mgtNo) {
+      let host = options.host;
+      let protocol = options.protocol;
+      if ((!host || !protocol) && options.baseUrl) {
+        try {
+          const parsedBase = new URL(options.baseUrl);
+          host = host || parsedBase.host;
+          protocol = protocol || parsedBase.protocol.replace(':', '');
+        } catch {
+
+        }
+      }
+      if (host) {
+        url = buildSaeolDetailUrl(mgtNo, { ...options, host, protocol: protocol || 'https' });
+      }
+    }
+  }
+
+  if (!url) {
+    url =
+      resolveLink(titleCell?.href, options.baseUrl) ||
+      cells.map((c) => resolveLink(c.href, options.baseUrl)).find(Boolean) ||
+      options.baseUrl;
+  }
+
+  if (
+    (options.mode === 'chungnam-sap' || /SAPGosiBizProcess\.do/i.test(options.baseUrl || '')) &&
+    url === options.baseUrl
+  ) {
+    const snoMatch = onclickSource.match(/['"](\d{4,})['"]/);
+    if (snoMatch) {
+      try {
+        const base = new URL(options.baseUrl || 'https://minwon.chungnam.go.kr/citynet/jsp/sap/SAPGosiBizProcess.do');
+        const sido = base.searchParams.get('sido') ?? 'cn';
+        url = `${base.origin}${base.pathname}?command=searchDetail&flag=gosiGL&svp=Y&sido=${encodeURIComponent(sido)}&sno=${snoMatch[1]}&gosiGbn=A`;
+      } catch {
+        url = `https://minwon.chungnam.go.kr/citynet/jsp/sap/SAPGosiBizProcess.do?command=searchDetail&flag=gosiGL&svp=Y&sido=cn&sno=${snoMatch[1]}&gosiGbn=A`;
+      }
+    }
+  }
+
+  return {
+    noticeNo,
+    title,
+    department,
+    org,
+    date,
+    url,
+  };
+}
+
+const NOTICE_NO_LIKE_RE =
+  /^(?:[가-힣0-9()·\s]{0,24}(?:고시|공고)\s*)?제\s*20\d{2}\s*[-–]\s*\d+\s*호$/;
+
+const LIST_HEADER_WORDS = new Set([
+  '제목', '건명', '공고명', '고시공고번호', '고시번호', '공고번호', '고시공고구분',
+  '번호', '연번', 'NO', '담당부서', '부서', '부서명', '작성자', '작성부서',
+  '등록일', '등록일자', '게재일', '게재일자', '게재기간', '공고기간', '작성일',
+  '고시일', '공고일', '조회', '조회수', '첨부', '첨부파일', '파일', '구분', '분류',
+  '기관', '기관명', '자치구', '상태',
+]);
+
+function isHeaderOnlyTitle(title = '') {
+  const tokens = title.split(/[\s/|·,-]+/).filter(Boolean);
+  return tokens.length > 0 && tokens.every((w) => LIST_HEADER_WORDS.has(w));
+}
+
+function parseNoticeListFallback(html, options = {}) {
+  const results = [];
+  const seen = new Set();
+  const isSaeolPage =
+    options.mode === 'saeol' ||
+    /\/emwp\/.*(?:OfrAction\.do|OfrNotAncmt)/i.test(options.baseUrl || '');
+  const blockRe = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+  let m;
+  while ((m = blockRe.exec(html)) !== null) {
+    const inner = m[1];
+    const linkMatches = [...inner.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+    if (inner.length > 3500 || linkMatches.length === 0 || linkMatches.length > 4) continue;
+    const text = stripTags(inner);
+    if (text.length < 10) continue;
+
+    const date = normalizeDate(text);
+    const noMatch = text.match(/([가-힣0-9\s]{0,18}(?:고시|공고)\s*제\s*20\d{2}\s*[-–]\s*\d+\s*호)/);
+    if (!date && !noMatch) continue;
+    const noticeNo = noMatch ? noMatch[1].trim() : '';
+
+    let pickedLink = null;
+    let title = '';
+    for (const lm of linkMatches) {
+      const lt = stripTags(lm[2]).trim();
+      if (
+        lt.length >= 4 &&
+        lt !== noticeNo &&
+        !NOTICE_NO_LIKE_RE.test(lt) &&
+        !isHeaderOnlyTitle(lt) &&
+        !/^(?:이전글|다음글|목록|바로가기|상세보기|자세히보기)$/.test(lt)
+      ) {
+        pickedLink = lm;
+        title = lt;
+        break;
+      }
+    }
+    if (!pickedLink) pickedLink = linkMatches[0];
+
+    if (!title || title.length < 4 || title === noticeNo || NOTICE_NO_LIKE_RE.test(title)) {
+      title = text
+        .replace(noticeNo, '')
+        .replace(/20\d{2}[.\-/]\d{1,2}[.\-/]\d{1,2}/g, '')
+        .replace(/담당부서\s*[:：]\s*[가-힣0-9()·\s]{2,20}/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+    if (
+      !title ||
+      title.length < 4 ||
+      title === noticeNo ||
+      NOTICE_NO_LIKE_RE.test(title) ||
+      (normalizeDate(title) && title.length <= 12) ||
+      isHeaderOnlyTitle(title) ||
+      /class\s*=\s*["']|"\s*>|<\s*[a-z/]/i.test(title) ||
+      /이전글|다음글|목록|바로가기/.test(title)
+    ) {
+      continue;
+    }
+
+    let url = '';
+    if (isSaeolPage) {
+      const mgtNo = extractSaeolMgtNo(inner);
+      if (mgtNo) {
+        let host = options.host;
+        let protocol = options.protocol;
+        if ((!host || !protocol) && options.baseUrl) {
+          try {
+            const parsedBase = new URL(options.baseUrl);
+            host = host || parsedBase.host;
+            protocol = protocol || parsedBase.protocol.replace(':', '');
+          } catch {
+
+          }
+        }
+        if (host) {
+          url = buildSaeolDetailUrl(mgtNo, { ...options, host, protocol: protocol || 'https' });
+        }
+      }
+    }
+    if (!url) {
+      const href = extractAttr(pickedLink[1], 'href');
+      url = resolveLink(href, options.baseUrl) || options.baseUrl;
+    }
+
+    const dedupeKey = `${noticeNo}|${title}|${date}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const deptMatch = text.match(/담당부서\s*[:：]\s*([가-힣0-9()·\s]{2,20})/);
+    results.push({
+      noticeNo,
+      title,
+      department: deptMatch ? deptMatch[1].trim() : '',
+      org: '',
+      date,
+      url,
+    });
+  }
+  return results.length >= 2 ? results : [];
+}
+
+function extractUlTables(html) {
+  const ulRe = /<ul\b([^>]*)>([\s\S]*?)<\/ul>/gi;
+  const rows = [];
+  let um;
+  while ((um = ulRe.exec(html)) !== null) {
+    const ulBody = um[2];
+    if (/<ul\b/i.test(ulBody)) continue;
+    const cells = [];
+    const liRe = /<li\b([^>]*)>([\s\S]*?)<\/li>/gi;
+    let lm;
+    while ((lm = liRe.exec(ulBody)) !== null) {
+      const raw = lm[2];
+      const aMatch = raw.match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
+      cells.push({
+        tag: 'td',
+        text: stripTags(raw),
+        raw,
+        attrs: lm[1] || '',
+        href: aMatch ? extractAttr(aMatch[1], 'href') : '',
+        onclick:
+          (aMatch ? extractAttr(aMatch[1], 'onclick') : '') ||
+          extractAttr(lm[1] || '', 'onclick'),
+        linkText: aMatch ? stripTags(aMatch[2]) : '',
+      });
+    }
+    if (cells.length >= 3 && cells.length <= 12) {
+      const isHeader =
+        cells.every((c) => !c.href && !c.onclick) &&
+        cells.some((c) => /제목|건명|공고명/.test(c.text)) &&
+        cells.some((c) => /등록일|게재일|번호|고시/.test(c.text));
+      const hasDataSignal =
+        cells.some((c) => Boolean(normalizeDate(c.text))) ||
+        cells.some((c) => /제\s*20\d{2}\s*[-–]\s*\d+\s*호/.test(c.text));
+      if (isHeader || hasDataSignal) {
+        rows.push({
+          cells,
+          onclick: extractAttr(um[1] || '', 'onclick'),
+          isHeader,
+        });
+      }
+    }
+  }
+  return rows.length >= 2 ? [rows] : [];
+}
+
+export function parseNoticeTableHtml(html, options = {}) {
+  const tables = extractTables(html);
+  const candidateTables = tables.filter(isNoticeTable);
+
+  candidateTables.sort((a, b) => b.length - a.length);
+
+  const results = [];
+  for (const rows of candidateTables) {
+    const headerRow = rows.find((r) => r.isHeader) || rows[0];
+    const colMap = detectColumns(headerRow.cells);
+    const startIdx = rows.indexOf(headerRow) + 1;
+
+    for (let i = startIdx; i < rows.length; i++) {
+      const row = rows[i];
+      if (row.isHeader) continue;
+      const item = parseRowHeuristically(row, colMap, options);
+      if (item) results.push(item);
+    }
+
+    if (results.length > 0) break;
+  }
+
+  if (results.length === 0) {
+    const ulTables = extractUlTables(html);
+    for (const rows of ulTables) {
+      const headerRow = rows.find((r) => r.isHeader);
+      const colMap = headerRow ? detectColumns(headerRow.cells) : { no: -1, noticeNo: -1, title: -1, dept: -1, date: -1, org: -1 };
+      const startIdx = headerRow ? rows.indexOf(headerRow) + 1 : 0;
+      for (let i = startIdx; i < rows.length; i++) {
+        const row = rows[i];
+        if (row.isHeader) continue;
+        const item = parseRowHeuristically(row, colMap, options);
+        if (item) results.push(item);
+      }
+      if (results.length > 0) break;
+    }
+  }
+
+  if (results.length === 0) {
+    return parseNoticeListFallback(html, options);
+  }
+
+  return results;
+}
+
+export function parseDaejeonHubHtml(html, baseUrl, filterGu = '') {
+  const items = parseNoticeTableHtml(html, { mode: 'generic', baseUrl });
+  if (!filterGu) return items;
+  return items.filter((item) => {
+    const orgText = `${item.org} ${item.noticeNo} ${item.title}`;
+    return orgText.includes(filterGu);
+  });
+}
+
+export function extractDaejeonHubOrgParam(html, guLabel) {
+  const selectRe = /<select\b([^>]*)>([\s\S]*?)<\/select>/gi;
+  let sm;
+  while ((sm = selectRe.exec(html)) !== null) {
+    const selectAttrs = sm[1] || '';
+    const body = sm[2] || '';
+    if (!body.includes('동구') && !body.includes('중구') && !body.includes('유성구')) {
+      continue;
+    }
+    const fieldName = extractAttr(selectAttrs, 'name') || extractAttr(selectAttrs, 'id');
+    const optRe = /<option\b([^>]*)>([\s\S]*?)<\/option>/gi;
+    let om;
+    while ((om = optRe.exec(body)) !== null) {
+      const val = extractAttr(om[1] || '', 'value');
+      const text = stripTags(om[2] || '');
+      if (text.includes(guLabel) && val) {
+        return { fieldName, value: val };
+      }
+    }
+  }
+  return null;
+}
