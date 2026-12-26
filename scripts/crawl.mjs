@@ -82,7 +82,6 @@ function buildSaeolFormString({
     ['subCheck', subCheck],
     ['ofr_pageSize', String(pageSize)],
     ['not_ancmt_se_code', seCode],
-
     ['initValue', keyword ? 'N' : 'Y'],
     ['countYn', 'Y'],
     ['pageIndex', String(pageIndex)],
@@ -289,7 +288,6 @@ function extractPrioritizedIframes(html = '', baseUrl = '') {
       else if (/gosi|notice|board|bbs|list/i.test(abs)) score += 5;
       iframes.push({ url: abs, score });
     } catch {
-
     }
   }
   return iframes.sort((a, b) => b.score - a.score).map((x) => x.url);
@@ -331,7 +329,6 @@ async function openBoard(url, mode, cookies, keywords, keep) {
         };
       }
     } catch {
-
     }
   }
   throw new Error(`0 rows parsed from ${url}`);
@@ -409,7 +406,34 @@ function encodePairs(pairs, charset) {
   return pairs.map(([k, v]) => `${encodeURIComponent(k)}=${enc(v)}`).join('&');
 }
 
-async function readBoard(url, { mode = 'generic', searchParam = '', keywords, keep }) {
+/** 고시만 담은 게시판이면 일반공고만 담은 짝 게시판의 주소 */
+export function siblingBoard(url, items) {
+  if (!/\/saeol\/gosi\/list\.do/.test(url)) return '';
+  const u = new URL(url);
+  if (u.searchParams.get('seCode') === '04') return '';
+  if (items.length === 0 || !items.every((it) => /고시\s*제/.test(it.noticeNo))) return '';
+  u.searchParams.set('seCode', '04');
+  return u.toString();
+}
+
+async function readBoard(url, options) {
+  const got = await readOneBoard(url, options);
+  const sibling = siblingBoard(got.endpoint, got.firstPage || []);
+  if (!sibling) return got;
+  const keep = (items) => options.keep([...got.items, ...items], got.endpoint);
+  try {
+    const more = await readOneBoard(sibling, { ...options, keep });
+    return {
+      items: [...got.items, ...more.items],
+      endpoint: got.endpoint,
+      search: got.search?.ok && more.search && !more.search.ok ? more.search : got.search,
+    };
+  } catch (err) {
+    return { ...got, search: { ok: false, reason: `공고 게시판을 읽지 못함(${err.message})` } };
+  }
+}
+
+async function readOneBoard(url, { mode = 'generic', searchParam = '', keywords, keep }) {
   const cookies = new Map();
   const board = await openBoard(url, mode, cookies, keywords, keep);
   if (board.kind === 'done') return board.result;
@@ -438,7 +462,7 @@ async function readBoard(url, { mode = 'generic', searchParam = '', keywords, ke
       }
     }
   }
-  return { items: [...board.items, ...extra], endpoint, search };
+  return { items: [...board.items, ...extra], firstPage: board.items, endpoint, search };
 }
 
 async function fetchGenericSource(src, keywords, keep) {
@@ -494,7 +518,6 @@ export function findMainLinks(html, baseUrl) {
         out.add(u.origin + u.pathname);
       }
     } catch {
-
     }
   }
   return [...out].sort((a, b) => /\/www\.|\/www\//.test(b) - /\/www\.|\/www\//.test(a)).slice(0, 2);
@@ -660,14 +683,16 @@ export async function crawlMunicipality(muni, keywords) {
   const collected = [];
   const errors = [];
   let grade = 'error';
+  let fallback = false;
   let endpoint = '';
   let note = '';
   const rank = { error: 0, stale: 1, partial: 2, ok: 3 };
-  const accept = (got) => {
+  const accept = (got, src) => {
     collected.push(...got.items);
     const g = gradeOf(got);
     if (rank[g] <= rank[grade]) return;
     grade = g;
+    fallback = src.type === 'homepage-discover';
     endpoint = got.endpoint;
     note =
       g === 'stale'
@@ -681,7 +706,6 @@ export async function crawlMunicipality(muni, keywords) {
   for (let i = 0; i < muni.sources.length; i++) {
     const src = muni.sources[i];
     if (grade === 'ok' && !src.alwaysSupplement) {
-
       if (!(isBoard(src) && isBoard(muni.sources[i - 1]))) continue;
     }
     if (Date.now() - startedAt > MUNI_LIMIT_MS) break;
@@ -694,11 +718,11 @@ export async function crawlMunicipality(muni, keywords) {
         (SOURCE_READERS[src.type] || fetchGenericSource)(src, keywords, keep),
         startedAt + MUNI_LIMIT_MS - Date.now()
       );
-      accept(got);
+      accept(got, src);
     } catch (err) {
       errors.push(err.message);
       // 목록은 읽었는데 낱말 검색이 오래 걸려 끊긴 것이면 읽은 목록이라도 쓴다.
-      if (list) accept(list);
+      if (list) accept(list, src);
     }
   }
 
@@ -754,6 +778,7 @@ export async function crawlMunicipality(muni, keywords) {
       homepage: muni.homepage,
       status: grade === 'stale' ? 'error' : grade,
       searchChecked: grade === 'ok',
+      ...(fallback ? { fallback } : {}),
       count: notices.length,
       matchedCount,
       endpoint: hideSearchWords(endpoint || muni.homepage, keywords),
@@ -831,12 +856,13 @@ export function pruneAndSortNotices(mergedMap, keywords, nowMs = Date.now()) {
   return finalNotices;
 }
 
+/** 다시 읽을 곳: 못 읽은 곳과, 늘 읽던 게시판이 막혀 홈페이지에서 찾은 게시판으로 대신한 곳 */
 async function listUnread(dir) {
   const read = new Set();
   const names = await fs.readdir(dir, { recursive: true });
   for (const name of names.filter((n) => n.endsWith('.json'))) {
     const { sources } = await readShard(path.join(dir, name));
-    for (const s of sources) if (s.status === 'ok') read.add(s.id);
+    for (const s of sources) if (s.status === 'ok' && !s.fallback) read.add(s.id);
   }
   return MUNICIPALITIES.map((m) => m.id).filter((id) => !read.has(id));
 }
@@ -870,7 +896,6 @@ async function main() {
   const runLimit = startedAt + RUN_LIMIT_MS;
   const results = [];
   await runPool(targets, CONCURRENCY, async (muni) => {
-
     if (Date.now() < runLimit) results.push(await crawlMunicipality(muni, keywords));
   });
 

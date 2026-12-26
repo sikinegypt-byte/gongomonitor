@@ -29,7 +29,6 @@ export function judgeSearch(rows, baseline, kw) {
 
   if (sameAsList && hits.length < rows.length) return { verdict: 'ignored', items: hits };
   if (hits.length === 0 && cut.length < rows.length) {
-
     const overlap = rows.some((it) => baseKeys.has(rowKey(it)));
     return { verdict: overlap ? 'ignored' : 'empty', items: [] };
   }
@@ -45,7 +44,6 @@ export function keywordVariants(kw) {
 }
 
 export async function searchAll(send, keywords, baseline) {
-
   const query = async (word) => {
     try {
       return await send(word);
@@ -83,7 +81,6 @@ export async function searchAll(send, keywords, baseline) {
   await Promise.all(rest.map(runOne));
   if (bad) return { ok: false, reason: bad, items: found };
   if (!sawOk) {
-
     try {
       const rows = await query(CONTROL_WORD);
       if (!rows.some((it) => `${it.title} ${it.noticeNo}`.includes(CONTROL_WORD))) {

@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeEumNotice, matchMunicipalityFromText } from '../scripts/eum-supplement.mjs';
 import { encodeEucKrPercent } from '../scripts/http.mjs';
-import { crawlMunicipality, makeNoticeId, saeolListPage } from '../scripts/crawl.mjs';
+import { crawlMunicipality, makeNoticeId, saeolListPage, siblingBoard } from '../scripts/crawl.mjs';
 import { isRealTitle, normalizeDate } from '../scripts/parsers.mjs';
-import { addNotice } from '../scripts/status.mjs';
+import { addNotice, statusRank } from '../scripts/status.mjs';
 import http from 'node:http';
 
 test('토지이음 공고 주소에 검색어가 남지 않는다', () => {
@@ -72,4 +72,17 @@ test('원문 게시판 주소는 목록을 준 조건 그대로 적는다', () =
   const u = new URL(saeolListPage('https://a.kr', { variant: { subCheck: 'N', listGubun: '' }, seCode: '01,04,07' }));
   assert.equal(u.searchParams.get('method'), 'selectListOfrNotAncmt');
   assert.deepEqual(['subCheck', 'list_gubun', 'not_ancmt_se_code'].map((k) => u.searchParams.get(k)), ['N', '', '01,04,07']);
+});
+
+test('고시만 담은 게시판이면 공고 게시판도 함께 읽는다', () => {
+  const u = 'https://a.kr/portal/saeol/gosi/list.do?seCode=01&mid=1';
+  const go = { noticeNo: 'AA시 고시 제2026-1호' };
+  assert.equal(siblingBoard(u, [go]), 'https://a.kr/portal/saeol/gosi/list.do?seCode=04&mid=1');
+  assert.equal(siblingBoard(u, [go, { noticeNo: 'AA시 공고 제2026-1호' }]), '');
+  assert.equal(siblingBoard('https://a.kr/bbs/list.do', [go]), '');
+});
+
+test('늘 읽던 게시판에서 읽은 것을 홈페이지에서 대신 찾은 것보다 앞세운다', () => {
+  const r = [{ status: 'ok' }, { status: 'ok', fallback: true }, { status: 'partial' }, { status: 'error' }].map(statusRank);
+  assert.deepEqual(r, [3, 2, 1, 0]);
 });

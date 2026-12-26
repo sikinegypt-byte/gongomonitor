@@ -35,7 +35,6 @@ async function collectShardFiles(inputs) {
         files.push(full);
       }
     } catch {
-
     }
   }
   return files;
@@ -98,7 +97,6 @@ async function main() {
       continue;
     }
     for (const s of raw.sources || []) {
-
       if (statusRank(sourceById.get(s.id)) > statusRank(s)) continue;
       sourceById.set(s.id, isDirect(s) ? { ...s, lastOkAt: nowIso } : s);
     }

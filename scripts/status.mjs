@@ -22,7 +22,7 @@ export function addNotice(map, notice) {
 
 export const isDirect = (s) => s?.status === 'ok' || s?.status === 'partial';
 
-export const statusRank = (s) => ({ ok: 2, partial: 1 })[s?.status] || 0;
+export const statusRank = (s) => (s?.status === 'ok' ? (s.fallback ? 2 : 3) : s?.status === 'partial' ? 1 : 0);
 
 export function decideSource({ muni, current, prev, eumCount, matchedCount, nowMs }) {
   const base = {

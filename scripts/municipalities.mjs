@@ -23,15 +23,6 @@ export const REGIONS = [
   '제주',
 ];
 
-export const SHARDS = [
-  'seoul-incheon',
-  'gyeonggi',
-  'chungcheong-gangwon',
-  'busan-daegu-ulsan',
-  'gyeongbuk-gyeongnam',
-  'honam-jeju',
-];
-
 const REGION_TO_SHARD = {
   서울: 'seoul-incheon',
   인천: 'seoul-incheon',
@@ -193,7 +184,6 @@ export const MUNICIPALITIES = [
     ],
   }),
   basicMuni('seoul-gangdong', '서울', '서울 강동구', 'gangdong.go.kr'),
-
   basicMuni('ic-junggu', '인천', '인천 영종구(중구)', ['yeongjong.go.kr'], {
     preSources: [
       {
@@ -225,7 +215,6 @@ export const MUNICIPALITIES = [
   basicMuni('ic-seogu', '인천', '인천 서구', ['seo.incheon.kr']),
   basicMuni('ic-ganghwa', '인천', '강화군', ['ganghwa.go.kr']),
   basicMuni('ic-ongjin', '인천', '옹진군', ['ongjin.go.kr']),
-
   basicMuni('gg-suwon', '경기', '수원시', ['suwon.go.kr'], {
     preSources: [
       {
@@ -314,7 +303,6 @@ export const MUNICIPALITIES = [
   basicMuni('gg-gwacheon', '경기', '과천시', ['gccity.go.kr']),
   basicMuni('gg-gapyeong', '경기', '가평군', ['gp.go.kr']),
   basicMuni('gg-yeoncheon', '경기', '연천군', ['yeoncheon.go.kr']),
-
   basicMuni('dj-donggu', '대전', '대전 동구', 'donggu.go.kr', {
     postSources: [{ type: 'daejeon-hub', filterGu: '동구', alwaysSupplement: true }],
   }),
@@ -336,9 +324,7 @@ export const MUNICIPALITIES = [
   basicMuni('dj-daedeok', '대전', '대전 대덕구', 'daedeok.go.kr', {
     postSources: [{ type: 'daejeon-hub', filterGu: '대덕구', alwaysSupplement: true }],
   }),
-
   basicMuni('sejong', '세종', '세종시', 'sejong.go.kr'),
-
   basicMuni('cn-cheonan', '충남', '천안시', 'cheonan.go.kr', {
     seCode: '01,02,03,04,05',
     preSources: [
@@ -436,7 +422,6 @@ export const MUNICIPALITIES = [
     seCode: '01,04',
     discoverFallback: true,
   }),
-
   basicMuni('cb-cheongju', '충북', '청주시', ['cheongju.go.kr'], {
     postSources: [
       {
@@ -459,7 +444,6 @@ export const MUNICIPALITIES = [
   basicMuni('cb-goesan', '충북', '괴산군', ['goesan.go.kr']),
   basicMuni('cb-eumseong', '충북', '음성군', ['eumseong.go.kr']),
   basicMuni('cb-danyang', '충북', '단양군', ['danyang.go.kr']),
-
   basicMuni('gw-chuncheon', '강원', '춘천시', ['chuncheon.go.kr'], {
     preSources: [
       {
@@ -507,7 +491,6 @@ export const MUNICIPALITIES = [
   basicMuni('gw-inje', '강원', '인제군', ['inje.go.kr']),
   basicMuni('gw-goseong', '강원', '강원 고성군', ['gwgs.go.kr']),
   basicMuni('gw-yangyang', '강원', '양양군', ['yangyang.go.kr']),
-
   basicMuni('bs-junggu', '부산', '부산 중구', ['bsjunggu.go.kr']),
   basicMuni('bs-seogu', '부산', '부산 서구', ['bsseogu.go.kr']),
   basicMuni('bs-donggu', '부산', '부산 동구', ['bsdonggu.go.kr']),
@@ -538,7 +521,6 @@ export const MUNICIPALITIES = [
   }),
   basicMuni('bs-sasang', '부산', '부산 사상구', ['sasang.go.kr']),
   basicMuni('bs-gijang', '부산', '기장군', ['gijang.go.kr']),
-
   basicMuni('dg-junggu', '대구', '대구 중구', ['jung.daegu.kr']),
   basicMuni('dg-donggu', '대구', '대구 동구', ['dong.daegu.kr'], {
     preSources: [
@@ -555,13 +537,11 @@ export const MUNICIPALITIES = [
   basicMuni('dg-dalseo', '대구', '대구 달서구', ['dalseo.daegu.kr']),
   basicMuni('dg-dalseong', '대구', '달성군', ['dalseong.daegu.kr']),
   basicMuni('dg-gunwi', '대구', '군위군', ['gunwi.go.kr']),
-
   basicMuni('us-junggu', '울산', '울산 중구', ['junggu.ulsan.kr']),
   basicMuni('us-namgu', '울산', '울산 남구', ['ulsannamgu.go.kr']),
   basicMuni('us-donggu', '울산', '울산 동구', ['donggu.ulsan.kr']),
   basicMuni('us-bukgu', '울산', '울산 북구', ['bukgu.ulsan.kr']),
   basicMuni('us-ulju', '울산', '울주군', ['ulju.ulsan.kr']),
-
   basicMuni('gb-pohang', '경북', '포항시', ['pohang.go.kr', 'ipohang.org']),
   basicMuni('gb-gyeongju', '경북', '경주시', ['gyeongju.go.kr'], {
     preSources: [
@@ -608,7 +588,6 @@ export const MUNICIPALITIES = [
   basicMuni('gb-bonghwa', '경북', '봉화군', ['bonghwa.go.kr']),
   basicMuni('gb-uljin', '경북', '울진군', ['uljin.go.kr']),
   basicMuni('gb-ulleung', '경북', '울릉군', ['ulleung.go.kr']),
-
   basicMuni('gn-changwon', '경남', '창원시', ['changwon.go.kr'], {
     preSources: [
       {
@@ -649,13 +628,11 @@ export const MUNICIPALITIES = [
   basicMuni('gn-hamyang', '경남', '함양군', ['hygn.go.kr']),
   basicMuni('gn-geochang', '경남', '거창군', ['geochang.go.kr']),
   basicMuni('gn-hapcheon', '경남', '합천군', ['hc.go.kr']),
-
   basicMuni('gj-donggu', '광주', '광주 동구', ['donggu.kr']),
   basicMuni('gj-seogu', '광주', '광주 서구', ['seogu.gwangju.kr']),
   basicMuni('gj-namgu', '광주', '광주 남구', ['namgu.gwangju.kr']),
   basicMuni('gj-bukgu', '광주', '광주 북구', ['bukgu.gwangju.kr']),
   basicMuni('gj-gwangsan', '광주', '광주 광산구', ['gwangsan.go.kr']),
-
   basicMuni('jb-jeonju', '전북', '전주시', ['jeonju.go.kr']),
   basicMuni('jb-gunsan', '전북', '군산시', ['gunsan.go.kr']),
   basicMuni('jb-iksan', '전북', '익산시', ['iksan.go.kr'], { seCode: '01,02,03,04,05' }),
@@ -685,7 +662,6 @@ export const MUNICIPALITIES = [
       },
     ],
   }),
-
   basicMuni('jn-mokpo', '전남', '목포시', ['mokpo.go.kr']),
   basicMuni('jn-yeosu', '전남', '여수시', ['yeosu.go.kr']),
   basicMuni('jn-suncheon', '전남', '순천시', ['suncheon.go.kr']),
@@ -743,7 +719,6 @@ export const MUNICIPALITIES = [
   }),
   basicMuni('jn-jindo', '전남', '진도군', ['jindo.go.kr']),
   basicMuni('jn-shinan', '전남', '신안군', ['shinan.go.kr']),
-
   basicMuni('jj-jeju', '제주', '제주시', ['jejusi.go.kr'], {
     saeolHosts: ['eminwon.jejusi.go.kr'],
     seCode: '01,04',
@@ -751,7 +726,6 @@ export const MUNICIPALITIES = [
   basicMuni('jj-seogwipo', '제주', '서귀포시', ['seogwipo.go.kr'], {
     seCode: '01,04,07',
   }),
-
   metroMuni('ic-metro', '인천', '인천광역시', 'https://www.incheon.go.kr', [
     {
       type: 'chungnam-sap',
