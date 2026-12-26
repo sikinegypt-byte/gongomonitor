@@ -126,7 +126,7 @@ export function findSearchForm(html = '', pageUrl = '') {
       if (type === 'text' || type === 'search') {
         const hint = `${name} ${attr(im[1], 'title') || ''} ${attr(im[1], 'placeholder') || ''}`;
         const isDate = /date|날짜|일자|시작일|종료일|bgn|sdt|edt/i.test(hint);
-        if (!field && !isDate && /검색|search|srch|key|word|sval|krwd|title|sj|temp|txt|query|stx/i.test(hint)) {
+        if (!field && !isDate && /^sv\b|검색|search|srch|key|word|sval|krwd|title|sj|temp|txt|query|stx/i.test(hint)) {
           field = name;
         } else {
           params.push([name, value]);
