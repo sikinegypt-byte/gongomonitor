@@ -407,6 +407,23 @@ function parseRowHeuristically(row, colMap, options) {
     }
   }
 
+  const plainViews = [
+    [/^https:\/\/www\.seoul\.go\.kr\/news\/news_notice\.do/, /fnTbbsView\(\s*'(\d+)'/, 'nttNo'],
+    [/^https:\/\/www\.gwd\.go\.kr\/portal\/bulletin\/notification/, /goPage\(\s*(\d+)\s*\)/, 'articleSeq'],
+  ];
+  for (const [page, call, param] of plainViews) {
+    const m = page.test(options.baseUrl || '') && onclickSource.match(call);
+    if (m) url = `${options.baseUrl.split('?')[0]}?${param}=${m[1]}`;
+  }
+
+  if (url === options.baseUrl && /daeguSidoGosiList\.do/.test(options.baseUrl || '')) {
+    const m = onclickSource.match(/fn_goLinkView\s*\(\s*'(\d+)'\s*,\s*'(\w+)'/);
+    if (m) {
+      const list = new URL(options.baseUrl);
+      url = `${list.origin}${list.pathname}?menu_id=${list.searchParams.get('menu_id')}&menu_link=/front/daeguSidoGosi/daeguSidoGosiView.do&sno=${m[1]}&gosi_gbn=${m[2]}`;
+    }
+  }
+
   if (
     (options.mode === 'chungnam-sap' || /SAPGosiBizProcess\.do/i.test(options.baseUrl || '')) &&
     url === options.baseUrl

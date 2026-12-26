@@ -28,6 +28,8 @@ const REGION_ALIASES = {
   제주특별자치도: '제주',
 };
 
+const MERGED_CITY = '전남광주통합특별시';
+
 const REGION_FULL_NAME = {
   서울: '서울특별시',
   부산: '부산광역시',
@@ -58,14 +60,25 @@ function cleanMuniShortName(name = '') {
 /** 기관 이름의 낱말이 지자체 이름과 똑같을 때만 그 지자체로 본다('달서구'는 '서구'가 아님). 여러 곳이면 고르지 않는다. */
 export function matchMunicipalityFromText(orgText = '', noticeNo = '', title = '') {
   const combined = `${orgText} ${noticeNo} ${title}`;
+  const merged = combined.includes(MERGED_CITY);
   const full = Object.keys(REGION_ALIASES).find((name) => combined.includes(name));
-  const region = full ? REGION_ALIASES[full] : '';
+  const regions = merged ? ['전남', '광주'] : full ? [REGION_ALIASES[full]] : [];
   const words = new Set(`${orgText} ${noticeNo}`.split(/[\s()]+/));
   const names = (m) => [cleanMuniShortName(m.name), m.name.match(/\(([^)]+)\)/)?.[1]];
   const found = MUNICIPALITIES.filter(
-    (m) => m.tier === 'basic' && (!region || m.region === region) && names(m).some((name) => words.has(name))
+    (m) => m.tier === 'basic' && (regions.length === 0 || regions.includes(m.region)) && names(m).some((name) => words.has(name))
   );
-  return found.length === 1 ? found[0] : null;
+  if (found.length > 0) return found.length === 1 ? found[0] : null;
+  const org = orgText.trim().split(/\s+/)[0];
+  const local = orgText.trim().split(/\s+/).slice(1).some((w) => /(시|군|구)$/.test(w));
+  const name = org === '전라남도' || org === '광주광역시' ? MERGED_CITY : org;
+  return (!local && MUNICIPALITIES.find((m) => m.tier === 'metro' && m.name === name)) || null;
+}
+
+/** 시·도 이름으로 찾으면 그 안의 시군구 공고까지 나오므로 본청 것만 고른다. */
+function isFrom(muni, r) {
+  if (muni.tier !== 'metro') return true;
+  return matchMunicipalityFromText(r.org || r.department, r.noticeNo, r.title)?.id === muni.id;
 }
 
 export function makeEumNotice(muni, r, matched, keywords) {
@@ -167,6 +180,7 @@ export async function fetchEumNationwideSupplement(keywords, failedMunicipalitie
       } else {
         orgQueries.push(shortName);
       }
+      if (muni.region === '광주') orgQueries.push(`${MERGED_CITY} ${shortName}`);
       const parenMatch = muni.name.match(/\(([^)]+)\)/);
       if (parenMatch && regionFull) {
         orgQueries.push(`${regionFull} ${parenMatch[1].trim()}`);
@@ -180,10 +194,9 @@ export async function fetchEumNationwideSupplement(keywords, failedMunicipalitie
         if (foundForMuni) break;
         for (const candidateOrg of orgQueries) {
           try {
-            const latestRows = await fetchEumQuery(
-              { [field]: candidateOrg, pageNo: 1, listSize: 20 },
-              cookies
-            );
+            const latestRows = (
+              await fetchEumQuery({ [field]: candidateOrg, pageNo: 1, listSize: 20 }, cookies)
+            ).filter((r) => isFrom(muni, r));
             if (latestRows.length > 0) {
               activeField = field;
               activeOrgQuery = candidateOrg;
@@ -212,7 +225,7 @@ export async function fetchEumNationwideSupplement(keywords, failedMunicipalitie
           );
           for (const r of kwRows) {
             const matched = matchKeywords(`${r.title} ${r.noticeNo}`, keywords);
-            if (matched.length === 0) continue;
+            if (matched.length === 0 || !isFrom(muni, r)) continue;
             const item = makeEumNotice(muni, r, matched, keywords);
             if (!item.date) continue;
             collected.set(item.id, item);

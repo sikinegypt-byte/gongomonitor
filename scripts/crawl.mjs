@@ -390,7 +390,7 @@ function boardQueries(board, searchParam, cookies) {
   }
   const param = searchParam || detectCmsSearchParam(board.html);
   if (param) {
-    queries.push((word) =>
+    queries[searchParam ? 'unshift' : 'push']((word) =>
       readResultPages(board, word, (more) => {
         const pairs = [[param, word], ...more];
         if (board.mode === 'chungnam-sap') pairs.push(['searchType', 'subject'], ['s_title', word]);
@@ -663,7 +663,92 @@ async function fetchDamyangSource(src, keywords, keep) {
   return { items: [...items, ...search.items], endpoint: src.url, search };
 }
 
+/** 새 글부터 주는 게시판: 첫 쪽을 남기고 낱말마다 찾는다. ask(낱말, 쪽)은 {rows, more}를 준다. */
+async function readPagedBoard(url, ask, keywords, keep) {
+  const query = async (word) => {
+    const pages = word && word !== CONTROL_WORD ? SEARCH_MAX_PAGES : 1;
+    const rows = [];
+    for (let page = 1; page <= pages; page++) {
+      const got = await ask(word, page);
+      rows.push(...got.rows);
+      if (!got.more) break;
+    }
+    return rows;
+  };
+  const items = await query('');
+  keep(items, url);
+  const search = await searchAll(query, keywords, items);
+  return { items: [...items, ...search.items], endpoint: url, search };
+}
+
+async function askJson(url, opts = {}) {
+  const res = await fetchPage(url, opts);
+  if (isBlockedPage(res.html)) throw new Error(BLOCKED_NOTE);
+  if (!res.ok) throw new Error(`HTTP ${res.statusCode}`);
+  return JSON.parse(res.html);
+}
+
+/** 날짜가 비어 있는 것은 옛 누리집에서 옮긴 묵은 공고라 뺀다. */
+export function parseYeonggwangJson(json) {
+  const list = (json?.data?.paginationInfo?.content || []).filter((r) => normalizeDate(r.ntceBeginDt));
+  return list.map((r) => ({
+    noticeNo: String(r.ancmtNo || '').trim(),
+    title: decodeHtmlEntities(String(r.title || '')).trim(),
+    department: String(r.chargerDeptNm || '').trim(),
+    date: normalizeDate(r.ntceBeginDt),
+    url: `https://www.yeonggwang.go.kr/www/bbs/${r.bbsSeq}/${r.postSeq}`,
+  }));
+}
+
+function fetchYeonggwangSource(src, keywords, keep) {
+  const size = 20;
+  const ask = async (word, page) => {
+    const u = new URL('/api/bbs/post/page', src.url);
+    u.search = new URLSearchParams({
+      bbsSeq: '11',
+      page: String(page - 1),
+      size: String(size),
+      ...(word ? { keyword: word } : {}),
+    }).toString();
+    const rows = parseYeonggwangJson(await askJson(u.toString()));
+    return { rows, more: rows.length === size };
+  };
+  return readPagedBoard(src.url, ask, keywords, keep);
+}
+
+export function parseGyeonggiJson(json) {
+  return (json?.items || []).map((r) => ({
+    noticeNo: '',
+    title: decodeHtmlEntities(String(r.SUBJECT || '')).trim(),
+    department: String(r.WRITER || '').trim(),
+    date: normalizeDate(r.WRITE_DATE2),
+    url: `https://www.gg.go.kr/bbs/boardView.do?bIdx=${r.B_IDX}&bsIdx=469&menuId=1547`,
+  }));
+}
+
+function fetchGyeonggiSource(src, keywords, keep) {
+  const size = 50;
+  const ask = async (word, page) => {
+    const json = await askJson(new URL('/ajax/board/getList.do', src.url).toString(), {
+      method: 'POST',
+      body: new URLSearchParams({
+        bsIdx: '469',
+        menuId: '1547',
+        offset: String((page - 1) * size),
+        limit: String(size),
+        ...(word ? { keyfield: 'SUBJECT', keyword: word } : {}),
+      }).toString(),
+      headers: { 'X-Requested-With': 'XMLHttpRequest', Referer: src.url },
+    });
+    const rows = parseGyeonggiJson(json);
+    return { rows, more: page * size < Number(json.total) };
+  };
+  return readPagedBoard(src.url, ask, keywords, keep);
+}
+
 const SOURCE_READERS = {
+  yeonggwang: fetchYeonggwangSource,
+  gyeonggi: fetchGyeonggiSource,
   damyang: fetchDamyangSource,
   saeol: fetchSaeolSource,
   'daejeon-hub': (src, keywords) => fetchDaejeonHubForDistrict(src.filterGu, keywords),

@@ -192,13 +192,9 @@ export const MUNICIPALITIES = [
       },
     ],
   }),
-  basicMuni('ic-donggu', '인천', '인천 제물포구(동구)', ['icdonggu.go.kr'], {
-    preSources: [
-      {
-        type: 'generic-table',
-        url: 'https://www.icdonggu.go.kr/main/information/news/announce.jsp',
-      },
-    ],
+  basicMuni('ic-donggu', '인천', '인천 제물포구(동구)', ['jemulpo.go.kr'], {
+    protocol: 'http',
+    fallbackProtocols: ['https'],
   }),
   basicMuni('ic-michuhol', '인천', '인천 미추홀구', ['michuhol.go.kr', 'namgu.incheon.kr']),
   basicMuni('ic-yeonsu', '인천', '인천 연수구', ['yeonsu.go.kr']),
@@ -212,7 +208,15 @@ export const MUNICIPALITIES = [
   }),
   basicMuni('ic-bupyeong', '인천', '인천 부평구', ['icbp.go.kr']),
   basicMuni('ic-gyeyang', '인천', '인천 계양구', ['gyeyang.go.kr']),
-  basicMuni('ic-seogu', '인천', '인천 서구', ['seo.incheon.kr']),
+  basicMuni('ic-seogu', '인천', '인천 서해구(서구)', ['seohae.go.kr', 'seo.incheon.kr'], {
+    preSources: [
+      {
+        type: 'generic-table',
+        url: 'https://www.seohae.go.kr/open_content/main/community/news/gosi.jsp',
+      },
+    ],
+  }),
+  basicMuni('ic-geomdan', '인천', '인천 검단구', ['geomdan.go.kr']),
   basicMuni('ic-ganghwa', '인천', '강화군', ['ganghwa.go.kr']),
   basicMuni('ic-ongjin', '인천', '옹진군', ['ongjin.go.kr']),
   basicMuni('gg-suwon', '경기', '수원시', ['suwon.go.kr'], {
@@ -700,8 +704,8 @@ export const MUNICIPALITIES = [
   basicMuni('jn-yeonggwang', '전남', '영광군', ['yeonggwang.go.kr'], {
     preSources: [
       {
-        type: 'generic-table',
-        url: 'https://www.yeonggwang.go.kr/bbs/?b_id=gosigonggo&site=headquarter_new&mn=9059',
+        type: 'yeonggwang',
+        url: 'https://www.yeonggwang.go.kr/www/bbs/11',
       },
     ],
   }),
@@ -726,6 +730,70 @@ export const MUNICIPALITIES = [
   basicMuni('jj-seogwipo', '제주', '서귀포시', ['seogwipo.go.kr'], {
     seCode: '01,04,07',
   }),
+  metroMuni('seoul-metro', '서울', '서울특별시', 'https://www.seoul.go.kr', [
+    {
+      type: 'generic-table',
+      url: 'https://www.seoul.go.kr/news/news_notice.do',
+    },
+  ]),
+  metroMuni('bs-metro', '부산', '부산광역시', 'https://www.busan.go.kr', [
+    {
+      type: 'generic-table',
+      url: 'https://www.busan.go.kr/nbgosi',
+    },
+  ]),
+  metroMuni('dg-metro', '대구', '대구광역시', 'https://www.daegu.go.kr', [
+    {
+      type: 'generic-table',
+      url: 'https://www.daegu.go.kr/index.do?menu_id=00940170&menu_link=/front/daeguSidoGosi/daeguSidoGosiList.do',
+      searchParam: 'searchTitle',
+    },
+  ]),
+  metroMuni('us-metro', '울산', '울산광역시', 'https://www.ulsan.go.kr', [
+    {
+      type: 'generic-table',
+      url: 'https://www.ulsan.go.kr/u/rep/transfer/notice/list.ulsan?mId=001004002000000000',
+    },
+  ]),
+  metroMuni('gg-metro', '경기', '경기도', 'https://www.gg.go.kr', [
+    {
+      type: 'gyeonggi',
+      url: 'https://www.gg.go.kr/bbs/board.do?bsIdx=469&menuId=1547',
+    },
+  ]),
+  metroMuni('gw-metro', '강원', '강원특별자치도', 'https://www.gwd.go.kr', [
+    {
+      type: 'generic-table',
+      url: 'https://www.gwd.go.kr/portal/bulletin/notification?searchCondition=TITLE',
+      searchParam: 'searchKeyword',
+    },
+  ]),
+  metroMuni('cb-metro', '충북', '충청북도', 'https://www.chungbuk.go.kr', [
+    {
+      type: 'generic-table',
+      url: 'https://www.chungbuk.go.kr/www/selectGosiPblancList.do?key=422',
+    },
+  ]),
+  metroMuni('jb-metro', '전북', '전북특별자치도', 'https://www.jeonbuk.go.kr', [
+    {
+      type: 'generic-table',
+      url: 'https://www.jeonbuk.go.kr/board/list.jeonbuk?boardId=BBS_0000129&menuCd=DOM_000000102002000000&searchType=DATA_TITLE',
+      searchParam: 'keyword',
+    },
+  ]),
+  metroMuni('jn-metro', '전남', '전남광주통합특별시', 'https://www.jeonnam-gwangju.go.kr', [
+    {
+      type: 'chungnam-sap',
+      url: 'https://sido.jeonnam.go.kr/citynet/jsp/sap/SAPGosiBizProcess.do?command=searchList&flag=gosiGL&svp=Y',
+      searchParam: 'searchWord',
+    },
+  ]),
+  metroMuni('gb-metro', '경북', '경상북도', 'https://www.gb.go.kr', [
+    {
+      type: 'generic-table',
+      url: 'https://www.gb.go.kr/page/link.do?mn=10109&pageNo=67',
+    },
+  ]),
   metroMuni('ic-metro', '인천', '인천광역시', 'https://www.incheon.go.kr', [
     {
       type: 'chungnam-sap',

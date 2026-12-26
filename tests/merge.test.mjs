@@ -21,7 +21,11 @@ test('토지이음 공고는 이름이 똑같은 지자체에만 붙인다', () 
   assert.equal(name('경기도 남양주시'), '남양주시');
   assert.equal(name('', '강원특별자치도 고성군 고시 제2026-1호'), '강원 고성군');
   assert.equal(name('고성군'), undefined);
-  assert.equal(name('서울특별시', '서울특별시 고시 제2026-1호'), undefined);
+  assert.equal(name('서울특별시', '서울특별시 고시 제2026-1호'), '서울특별시');
+  assert.equal(name('서울특별시 없는구'), undefined);
+  assert.equal(name('전남광주통합특별시 광산구'), '광주 광산구');
+  assert.equal(name('전남광주통합특별시'), '전남광주통합특별시');
+  assert.equal(name('인천광역시 서구'), '인천 서해구(서구)');
 });
 
 test('고시인지 공고인지 없는 번호는 제목이 다르면 다른 공고로 센다', () => {
