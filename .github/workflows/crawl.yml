@@ -22,6 +22,7 @@ jobs:
       - name: Crawl
         env:
           ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
+          GOSI_INGEST_SECRET: ${{ secrets.GOSI_INGEST_SECRET }}
         run: node scripts/crawl.mjs --only=cn-boryeong --out=shards/shard-mac.json
       - uses: actions/upload-artifact@v4
         with:
@@ -43,6 +44,7 @@ jobs:
       - name: Crawl all regions
         env:
           ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
+          GOSI_INGEST_SECRET: ${{ secrets.GOSI_INGEST_SECRET }}
         run: |
           for shard in seoul-incheon gyeonggi chungcheong-gangwon busan-daegu-ulsan gyeongbuk-gyeongnam honam-jeju; do
             (timeout 600 node scripts/crawl.mjs --shard=$shard --out=shards/$shard.json || echo "::warning::$shard failed") &
@@ -72,6 +74,7 @@ jobs:
       - name: Crawl remaining municipalities
         env:
           ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
+          GOSI_INGEST_SECRET: ${{ secrets.GOSI_INGEST_SECRET }}
         run: timeout 600 node scripts/crawl.mjs --retry-from=shards --out=retry/retry-1.json
       - uses: actions/upload-artifact@v4
         with:
@@ -98,6 +101,7 @@ jobs:
         continue-on-error: true
         env:
           ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
+          GOSI_INGEST_SECRET: ${{ secrets.GOSI_INGEST_SECRET }}
         run: timeout 600 node scripts/crawl.mjs --retry-from=shards --out=shards/retry-2.json
       - name: Merge shards
         env:
