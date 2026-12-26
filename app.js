@@ -21,12 +21,13 @@
   const STORAGE_BOOKMARKS = 'gosi_monitor_bookmarks_v1';
   const PAGE_SIZE = 60;
 
-  // 공고 제목에 든 낱말로 종류를 가른다. 위에서부터 먼저 맞는 것.
   const KINDS = [
+    { id: 'power', name: '송전선로', re: /송전선로|송전|변전소|철탑|전원개발|\d+\s*[kK][vV]|㎸/i, icon: '<path d="M13 2L4.5 13.5H12L11 22L19.5 10.5H12L13 2z"/>' },
     { id: 'comp', name: '보상', re: /보상|분묘|토지수용|\d수용\d|확보사업/, icon: '<path d="M4 19V9l8-5 8 5v10z"/><path d="M9 19v-6h6v6"/>' },
     { id: 'water', name: '물길', re: /하천|하수|수면|상수도/, icon: '<path d="M3 9c3-3 6 3 9 0s6-3 9 0M3 15c3-3 6 3 9 0s6-3 9 0"/>' },
     { id: 'plan', name: '도시계획', re: /도시|지구단위|개발행위|산업단지|용도지역|토지구획/, icon: '<path d="M4 20V8h6v12M10 20V4h10v16M3 20h18M14 8.5h2M14 12.5h2"/>' },
     { id: 'road', name: '도로', re: /도로(?!명)|주차장/, icon: '<path d="M8 4L4 20M16 4l4 16M12 5v3M12 11v3M12 17v3"/>' },
+    { id: 'hire', name: '채용', re: /채용|모집|선발|임용|합격자|기간제|공무직|시험/, icon: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.8 3.1-6 7-6s7 2.2 7 6"/>' },
     { id: 'etc', name: '그 밖', re: /(?:)/, icon: '<path d="M6 4h12v16H6zM9 9h6M9 13h6"/>' },
   ];
   const ICON_MARK = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg>';

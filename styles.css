@@ -201,10 +201,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round
 .kinds { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .kind-all { --c: #16202a; --b: #e2e7ee; }
+.kind-power { --c: #9a6700; --b: #fef3c7; }
 .kind-comp { --c: #b4470f; --b: #fdebdf; }
 .kind-plan { --c: #3a4fc0; --b: #e8ecfd; }
 .kind-road { --c: #505a66; --b: #e4e9ee; }
 .kind-water { --c: #08718e; --b: #dcf2f8; }
+.kind-hire { --c: #157347; --b: #def7ec; }
 .kind-etc { --c: #73529a; --b: #f1eaf9; }
 
 .chip {
