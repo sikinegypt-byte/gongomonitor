@@ -369,3 +369,25 @@ test('parseNoticeTableHtml blocks tel: links, extracts data-action/saeolGosi/opD
   assert.equal(emb[0].department, '세무2과');
 });
 
+test('parseNoticeTableHtml handles HTML5 rows with omitted </tr> tags', () => {
+  const html = `
+    <table>
+      <thead><tr><th>번호</th><th>고시공고번호</th><th>제목</th><th>담당부서</th><th>등록일</th></tr></thead>
+      <tbody>
+        <tr><td>18188</td><td>완도군 고시 제2026-316호</td><td><a href="/wando/sub.cs?m=1031&nttId=32026">완도 관광안내소 채용 공고</a></td><td>관광과</td><td>2026-12-24</td>
+        <tr><td>18187</td><td>완도군 공고 제2026-1251호</td><td><a href="/wando/sub.cs?m=1031&nttId=32032">보건의료원 채용 공고</a></td><td>보건행정과</td><td>2026-12-23</td>
+      </tbody>
+    </table>
+  `;
+  const items = parseNoticeTableHtml(html, {
+    mode: 'generic',
+    baseUrl: 'https://www.wando.go.kr/wando/sub.cs?m=318',
+  });
+  assert.equal(items.length, 2);
+  assert.equal(items[0].noticeNo, '완도군 고시 제2026-316호');
+  assert.equal(items[0].title, '완도 관광안내소 채용 공고');
+  assert.equal(items[0].url, 'https://www.wando.go.kr/wando/sub.cs?m=1031&nttId=32026');
+  assert.equal(items[1].title, '보건의료원 채용 공고');
+});
+
+

@@ -473,7 +473,7 @@ export const MUNICIPALITIES = [
     preSources: [
       {
         type: 'generic-table',
-        url: 'https://www.wonju.go.kr/www/selectBbsNttList.do?bbsNo=141&key=217&pageUnit=40&searchCnd=all',
+        url: 'https://www.wonju.go.kr/www/selectBbsNttList.do?bbsNo=141&key=217&pageUnit=40&searchCnd=SJ',
         searchParam: 'searchKrwd',
       },
       {
@@ -736,7 +736,7 @@ export const MUNICIPALITIES = [
     preSources: [
       {
         type: 'generic-table',
-        url: 'http://www.wando.go.kr/wando/sub.cs?m=318',
+        url: 'https://www.wando.go.kr/wando/sub.cs?m=318',
         searchParam: 'search_word',
       },
     ],

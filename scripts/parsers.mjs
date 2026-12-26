@@ -93,7 +93,7 @@ export function extractTables(html) {
   while ((tm = tableRe.exec(html)) !== null) {
     const tableBody = tm[1];
     const rows = [];
-    const trRe = /<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi;
+    const trRe = /<tr\b([^>]*)>([\s\S]*?)(?=<\/tr>|<tr\b|<\/tbody>|<\/thead>|<\/tfoot>|$)/gi;
     let rm;
     while ((rm = trRe.exec(tableBody)) !== null) {
       const trAttrs = rm[1] || '';
