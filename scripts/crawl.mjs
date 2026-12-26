@@ -483,6 +483,18 @@ async function fetchGenericSource(src, keywords, keep) {
   });
 }
 
+const siteOf = (host) => host.split('.').slice(-3).join('.').replace(/^(?:www|eminwon)\./, '');
+const isSameSite = (a, b) => siteOf(new URL(a).host) === siteOf(new URL(b).host);
+
+/** 공고 목록으로 볼 만한지. 메뉴 경로·부서 이름 따위를 제목으로 잘못 읽은 것을 가려낸다. */
+export function looksLikeNotices(items) {
+  if (items.length === 0) return false;
+  const word = /고시|공고|공람|열람|안내|모집|결정|인가|처분|송달|채용|통지|허가|신청|예고|알림|결과|촉구|말소|폐업|지정|해제/;
+  const good = items.filter((it) => !/\S > \S/.test(it.title) && (it.noticeNo || word.test(it.title)));
+  const titles = new Set(items.map((it) => it.title));
+  return good.length >= items.length * 0.6 && titles.size >= items.length * 0.4;
+}
+
 export function findBoardLinks(html, baseUrl) {
   const scored = new Map();
   const add = (abs, score) => {
@@ -494,13 +506,14 @@ export function findBoardLinks(html, baseUrl) {
     const boardUrl = /saeolGosi|selectEminwon|saeallOfr|eMinwonList|selectGosiList|saeol\/gosi|gosi\/list|OfrNotAncmt|OfrAction/i;
     if (!/고시|공고/.test(text) && !boardUrl.test(href)) continue;
     if (!href || /^javascript:/i.test(href) || href.startsWith('#')) continue;
-    if (/입찰|채용|시험|계약|공지사항|분묘|유관기관|타기관|입법예고|질의|행정처분|아파트|특별공급/.test(text)) continue;
+    if (/입찰|채용|시험|계약|공지사항|분묘|유관기관|타기관|입법예고|질의|행정처분|아파트|특별공급|지구단위/.test(text)) continue;
     let abs;
     try {
       abs = new URL(href, baseUrl).toString();
     } catch {
       continue;
     }
+    if (!isSameSite(abs, baseUrl) || /\/\/council\.|\/search\b|search\.|[?&]sstring=/i.test(abs)) continue;
     let score = 1;
     if (/^「?(고시|공고)[/·,.및]?(공고|고시)(더보기|바로가기)?」?$/.test(text)) score += 10;
     else if (/고시[/·]?공고|공고[/·]?고시/.test(text)) score += 6;
@@ -548,9 +561,24 @@ async function fetchHomepageDiscoverSource(src, keywords, keep) {
   let best = null;
   for (const cand of links.slice(0, 4)) {
     try {
-      const got = await readBoard(cand, { keywords, keep });
+      const found = [];
+      const got = await readBoard(cand, {
+        keywords,
+        keep: (items, url) => {
+          found.push(...items);
+          if (isFreshList(items) && looksLikeNotices(items)) keep(items, url);
+        },
+      });
+      if (!looksLikeNotices(found.length > 0 ? found : got.items)) {
+        tried.push(`${cand} 은 공고 목록이 아님`);
+        continue;
+      }
+      if (gradeOf(got) === 'stale') {
+        tried.push(`${cand} 은 오래된 게시판`);
+        continue;
+      }
       if (gradeOf(got) === 'ok') return got;
-      if (!best || (gradeOf(got) === 'partial' && gradeOf(best) === 'stale')) best = got;
+      best ||= got;
     } catch (err) {
       tried.push(err.message);
     }
