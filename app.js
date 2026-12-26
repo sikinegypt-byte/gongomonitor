@@ -161,6 +161,10 @@
 
   function normalizeNoticeUrl(rawUrl, muniId = '') {
     let url = String(rawUrl || '').replace(/;jsessionid=[^?&#]+/i, '');
+    if (!/^https?:\/\//i.test(url)) {
+      const src = (state.data?.sources || []).find((s) => s.id === muniId);
+      return src?.endpoint || src?.homepage || '#';
+    }
     if (url.includes('OfrAction.do')) {
       if (url.includes('method=selectOfrNotAncmt')) {
         const want = SAEOL_Y_HOST.test(url) ? 'Y' : 'N';
@@ -191,8 +195,11 @@
   ]);
   const isHeaderTitle = (s = '') => {
     const toks = String(s).trim().split(/[\s/|·,-]+/).filter(Boolean);
-    return toks.length > 0 && toks.every((w) => HEADER_TITLE_WORDS.has(w));
+    return toks.length > 0 && toks.every((w) => HEADER_WORDS_CHECK(w));
   };
+  function HEADER_WORDS_CHECK(w) {
+    return HEADER_TITLE_WORDS.has(w);
+  }
 
   function getScopedNotices() {
     if (!state.data?.notices) return [];
@@ -204,10 +211,15 @@
         if (/^\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}$/.test(t)) return false;
         if (HTML_GARBAGE_RE.test(t)) return false;
         if (MOJIBAKE_RE.test(t) || MOJIBAKE_RE.test(n.noticeNo || '')) return false;
+        if (n.department && t === String(n.department).trim() && t.length <= 12) return false;
         return true;
       })
       .map((n) => ({
         ...n,
+        department:
+          n.department && (String(n.department).trim() === String(n.title || '').trim() || String(n.department).length > 35)
+            ? ''
+            : n.department,
         url: normalizeNoticeUrl(n.url, n.municipalityId),
       }));
   }

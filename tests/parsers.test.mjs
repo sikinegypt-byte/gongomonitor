@@ -292,3 +292,80 @@ test('parseNoticeTableHtml parses UL-row CSS table layout cleanly', () => {
   assert.equal(items[0].date, '2026-12-25');
   assert.ok(items[0].url.includes('not_ancmt_mgt_no=44318'));
 });
+
+test('parseNoticeTableHtml blocks tel: links, extracts data-action/saeolGosi/opDetail URLs, and keeps title with embedded noticeNo', () => {
+  const changwonHtml = `
+    <table>
+      <tr><th>번호</th><th>고시공고번호</th><th>제목</th><th>부서</th><th>등록일</th></tr>
+      <tr>
+        <td>1</td>
+        <td>창원시 공고 제2026-1호</td>
+        <td><a href="#">도로개설 열람공고</a></td>
+        <td>도로과 (<a href="tel:055-212-4644">055-212-4644</a>)</td>
+        <td>2026-12-24</td>
+      </tr>
+    </table>
+  `;
+  const cw = parseNoticeTableHtml(changwonHtml, {
+    mode: 'generic',
+    baseUrl: 'https://www.changwon.go.kr/cwportal/10310/10438/10439.web',
+  });
+  assert.equal(cw.length, 1);
+  assert.ok(!cw[0].url.startsWith('tel:'));
+  assert.equal(cw[0].url, 'https://www.changwon.go.kr/cwportal/10310/10438/10439.web');
+
+  const siheungHtml = `
+    <table>
+      <tr><th>번호</th><th>고시공고번호</th><th>제목</th><th>부서</th><th>등록일</th></tr>
+      <tr>
+        <td>1</td>
+        <td>시흥시 공고 제2026-1호</td>
+        <td><a href="#" data-action="/main/saeol/gosi/view.do?notAncmtMgtNo=87877&mId=0401040100" onclick="req.post(this)">시흥 공원조성계획 공고</a></td>
+        <td>도시과</td>
+        <td>2026-12-24</td>
+      </tr>
+    </table>
+  `;
+  const sh = parseNoticeTableHtml(siheungHtml, {
+    mode: 'generic',
+    baseUrl: 'https://www.siheung.go.kr/main/saeol/gosi/list.do?mId=0401040100',
+  });
+  assert.equal(sh[0].url, 'https://www.siheung.go.kr/main/saeol/gosi/view.do?notAncmtMgtNo=87877&mId=0401040100');
+
+  const gongjuHtml = `
+    <table>
+      <tr><th>번호</th><th>고시공고번호</th><th>제목</th><th>부서</th><th>등록일</th></tr>
+      <tr>
+        <td>1</td>
+        <td>공주시 공고 제2026-1호</td>
+        <td><a href="#" onclick="fn_search_detail('61425'); return false;">공주시 설계공모 결과 공고</a></td>
+        <td>건설과</td>
+        <td>2026-12-24</td>
+      </tr>
+    </table>
+  `;
+  const gj = parseNoticeTableHtml(gongjuHtml, {
+    mode: 'generic',
+    baseUrl: 'https://www.gongju.go.kr/prog/saeolGosi/GOSI_03/sub04_03_03/list.do',
+  });
+  assert.equal(gj[0].url, 'https://www.gongju.go.kr/prog/saeolGosi/GOSI_03/sub04_03_03/view.do?notAncmtMgtNo=61425');
+
+  const embeddedNoHtml = `
+    <table>
+      <tr><th>번호</th><th>제목</th><th>부서</th><th>등록일</th></tr>
+      <tr>
+        <td>1</td>
+        <td>압류자동차 공매 공고(울산 동구 제2026-1274호)</td>
+        <td>세무2과</td>
+        <td>2026-12-21</td>
+      </tr>
+    </table>
+  `;
+  const emb = parseNoticeTableHtml(embeddedNoHtml, {
+    mode: 'generic',
+    baseUrl: 'https://eminwon.donggu.ulsan.kr/emwp/gov/mogaha/ntis/web/ofr/action/OfrAction.do',
+  });
+  assert.equal(emb[0].title, '압류자동차 공매 공고(울산 동구 제2026-1274호)');
+  assert.equal(emb[0].department, '세무2과');
+});
+

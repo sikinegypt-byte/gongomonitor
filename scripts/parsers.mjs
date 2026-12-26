@@ -105,12 +105,22 @@ export function extractTables(html) {
         const tag = cm[1].toLowerCase();
         const raw = cm[3];
         const aMatch = raw.match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
+        const rawHref = aMatch ? extractAttr(aMatch[1], 'href') : '';
+        const dataHref = aMatch
+          ? extractAttr(aMatch[1], 'data-action') ||
+            extractAttr(aMatch[1], 'data-href') ||
+            extractAttr(aMatch[1], 'data-url')
+          : '';
+        const effectiveHref =
+          rawHref && !rawHref.trim().startsWith('#') && !/^javascript:/i.test(rawHref.trim())
+            ? rawHref
+            : dataHref || rawHref;
         cells.push({
           tag,
           text: stripTags(raw),
           raw,
           attrs: cm[2] || '',
-          href: aMatch ? extractAttr(aMatch[1], 'href') : '',
+          href: effectiveHref,
           onclick:
             (aMatch ? extractAttr(aMatch[1], 'onclick') : '') ||
             extractAttr(cm[2] || '', 'onclick'),
@@ -164,9 +174,11 @@ function extractSaeolMgtNo(str = '') {
 function resolveLink(href, baseUrl) {
   if (!href) return '';
   const trimmed = href.trim();
-  if (!trimmed || trimmed.startsWith('#') || /^javascript:/i.test(trimmed)) return '';
+  if (!trimmed || trimmed.startsWith('#') || /^(?:javascript|tel|mailto|data):/i.test(trimmed)) return '';
   try {
-    return new URL(trimmed, baseUrl).toString().replace(/;jsessionid=[^?&#]+/i, '');
+    const resolved = new URL(trimmed, baseUrl);
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return '';
+    return resolved.toString().replace(/;jsessionid=[^?&#]+/i, '');
   } catch {
     return '';
   }
@@ -238,14 +250,14 @@ function parseRowHeuristically(row, colMap, options) {
     }
   }
 
+  const isNoticeNoLike = (s = '') =>
+    /^(?:[가-힣a-zA-Z0-9()·\s]{0,24}(?:고시|공고)\s*)?제\s*20\d{2}\s*[-–]\s*\d+\s*호$/.test(s.trim());
+
   let noticeNo = colMap.noticeNo >= 0 && cells[colMap.noticeNo] ? cells[colMap.noticeNo].text : '';
   if (!noticeNo) {
-    const noCell = cells.find((c) => /제\s*20\d{2}\s*-\s*\d+\s*호/.test(c.text));
+    const noCell = cells.find((c) => isNoticeNoLike(c.text));
     if (noCell) noticeNo = noCell.text;
   }
-
-  const isNoticeNoLike = (s = '') =>
-    /^(?:[가-힣0-9()·\s]{0,24}(?:고시|공고)\s*)?제\s*20\d{2}\s*[-–]\s*\d+\s*호$/.test(s.trim());
 
   let titleCell = colMap.title >= 0 && cells[colMap.title] ? cells[colMap.title] : null;
   if (
@@ -300,6 +312,20 @@ function parseRowHeuristically(row, colMap, options) {
   }
 
   let department = colMap.dept >= 0 && cells[colMap.dept] ? cells[colMap.dept].text : '';
+  if (department === title || department.length > 35 || isNoticeNoLike(department)) {
+    const titleIdx = titleCell ? cells.indexOf(titleCell) : -1;
+    const afterTitle = titleIdx >= 0 ? cells.slice(titleIdx + 1) : [];
+    const altDept = afterTitle.find(
+      (c) =>
+        c.text.length >= 2 &&
+        c.text.length <= 24 &&
+        !normalizeDate(c.text) &&
+        !/^[\d,]+$/.test(c.text) &&
+        !isNoticeNoLike(c.text) &&
+        c.text !== title
+    );
+    department = altDept ? altDept.text : '';
+  }
   const org = colMap.org >= 0 && cells[colMap.org] ? cells[colMap.org].text : '';
 
   let url = '';
@@ -342,6 +368,31 @@ function parseRowHeuristically(row, colMap, options) {
       resolveLink(titleCell?.href, options.baseUrl) ||
       cells.map((c) => resolveLink(c.href, options.baseUrl)).find(Boolean) ||
       options.baseUrl;
+  }
+
+  if (url === options.baseUrl && options.baseUrl) {
+    if (/\/saeolGosi\/.*\/list\.do/i.test(options.baseUrl)) {
+      const m = onclickSource.match(/fn_search_detail\s*\(\s*['"]?(\d{3,})['"]?/i);
+      if (m) {
+        try {
+          const u = new URL(options.baseUrl);
+          u.pathname = u.pathname.replace(/\/list\.do$/i, '/view.do');
+          u.search = `?notAncmtMgtNo=${m[1]}`;
+          url = u.toString();
+        } catch {}
+      }
+    } else if (/BD_selectNftcBbsList\.do/i.test(options.baseUrl)) {
+      const m = onclickSource.match(/opDetail\s*\(\s*['"]?(\d{3,})['"]?/i);
+      if (m) {
+        try {
+          const u = new URL(options.baseUrl);
+          const code = u.searchParams.get('q_nftcBbsCode') || '1001';
+          u.pathname = u.pathname.replace(/BD_selectNftcBbsList\.do$/i, 'BD_selectNftcBbsDetail.do');
+          u.search = `?q_nftcBbsCode=${encodeURIComponent(code)}&q_nftcBbsMgtno=${m[1]}`;
+          url = u.toString();
+        } catch {}
+      }
+    }
   }
 
   if (

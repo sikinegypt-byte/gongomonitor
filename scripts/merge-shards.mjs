@@ -86,6 +86,7 @@ async function main() {
     const toks = String(s).trim().split(/[\s/|·,-]+/).filter(Boolean);
     return toks.length > 0 && toks.every((w) => HEADER_TITLE_WORDS.has(w));
   };
+  const muniById = new Map(MUNICIPALITIES.map((m) => [m.id, m]));
   const mergedNotices = new Map();
   for (const n of existing?.notices || []) {
     if (n.sourceTag === 'eum' && /제\s*19\d{2}\s*[-–]/.test(n.noticeNo || '')) continue;
@@ -95,7 +96,13 @@ async function main() {
     if (isHeaderTitle(n.title)) continue;
     if (HTML_GARBAGE_RE.test(n.title || '')) continue;
     if (MOJIBAKE_RE.test(n.title || '') || MOJIBAKE_RE.test(n.noticeNo || '')) continue;
+    if (n.department && n.title && n.title.trim() === n.department.trim() && n.title.trim().length <= 12) continue;
     let fixedUrl = typeof n.url === 'string' ? n.url.replace(/;jsessionid=[^?&#]+/i, '') : n.url;
+    if (typeof fixedUrl !== 'string' || !/^https?:\/\//i.test(fixedUrl)) {
+      const m = muniById.get(n.municipalityId);
+      fixedUrl = m?.homepage || '';
+      if (!fixedUrl) continue;
+    }
     if (typeof fixedUrl === 'string') {
       if (fixedUrl.includes('OfrAction.do') && fixedUrl.includes('method=selectOfrNotAncmt')) {
         const want = SAEOL_Y_HOST.test(fixedUrl) ? 'Y' : 'N';
@@ -107,7 +114,14 @@ async function main() {
           .replace(/([?&])sido=[^&]*/, `$1sido=${sido}`);
       }
     }
-    mergedNotices.set(n.id, fixedUrl === n.url ? n : { ...n, url: fixedUrl });
+    const fixedDept =
+      n.department && n.title && (n.department.trim() === n.title.trim() || n.department.length > 35)
+        ? ''
+        : n.department;
+    mergedNotices.set(
+      n.id,
+      fixedUrl === n.url && fixedDept === n.department ? n : { ...n, url: fixedUrl, department: fixedDept }
+    );
   }
 
   const nowIso = new Date().toISOString();
