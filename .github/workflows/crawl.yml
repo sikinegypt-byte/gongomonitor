@@ -3,7 +3,7 @@ name: 전국 고시·공고 자동 수집
 on:
   schedule:
     # 매일 24시간, 1시간에 한 번. 정각은 GitHub이 붐벼 23분에 돈다.
-    - cron: '23 * * * *'
+    - cron: '23 */1 * * *'
   workflow_dispatch:
 
 permissions:
