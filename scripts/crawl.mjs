@@ -495,6 +495,12 @@ export function looksLikeNotices(items) {
   return good.length >= items.length * 0.6 && titles.size >= items.length * 0.4;
 }
 
+/** 고시공고 게시판답게 자주 올라오는지. 위원 모집처럼 뜸한 게시판을 가려낸다. */
+export function isBusyBoard(items, today = kstDate()) {
+  const since = new Date(Date.parse(today) - 45 * 86400 * 1000).toISOString().slice(0, 10);
+  return items.filter((it) => it.date >= since).length >= 5;
+}
+
 export function findBoardLinks(html, baseUrl) {
   const scored = new Map();
   const add = (abs, score) => {
@@ -561,20 +567,17 @@ async function fetchHomepageDiscoverSource(src, keywords, keep) {
   let best = null;
   for (const cand of links.slice(0, 4)) {
     try {
-      const found = [];
+      let found = null;
       const got = await readBoard(cand, {
         keywords,
         keep: (items, url) => {
-          found.push(...items);
-          if (isFreshList(items) && looksLikeNotices(items)) keep(items, url);
+          found ||= items;
+          if (looksLikeNotices(items) && isBusyBoard(items)) keep(items, url);
         },
       });
-      if (!looksLikeNotices(found.length > 0 ? found : got.items)) {
+      const list = found || got.items;
+      if (!looksLikeNotices(list) || !isBusyBoard(list)) {
         tried.push(`${cand} 은 공고 목록이 아님`);
-        continue;
-      }
-      if (gradeOf(got) === 'stale') {
-        tried.push(`${cand} 은 오래된 게시판`);
         continue;
       }
       if (gradeOf(got) === 'ok') return got;
@@ -834,7 +837,8 @@ export async function crawlMunicipality(muni, keywords) {
   const accept = (got, src) => {
     collected.push(...got.items);
     const g = gradeOf(got);
-    if (rank[g] <= rank[grade]) return;
+    const better = rank[g] > rank[grade] || (g === grade && fallback && src.type !== 'homepage-discover');
+    if (!better) return;
     grade = g;
     fallback = src.type === 'homepage-discover';
     endpoint = got.endpoint;
@@ -847,10 +851,12 @@ export async function crawlMunicipality(muni, keywords) {
   };
   const isBoard = (s) => s.type === 'generic-table' || s.type === 'chungnam-sap';
 
+  let ownListed = false;
   const readSource = async (src) => {
     if (Date.now() - startedAt > MUNI_LIMIT_MS) return;
     let list = null;
     const keep = (items, url) => {
+      if (src.type !== 'homepage-discover') ownListed = true;
       list = { items, endpoint: url, search: { ok: false, reason: '검색이 시간 안에 끝나지 않음' } };
     };
     try {
@@ -882,7 +888,8 @@ export async function crawlMunicipality(muni, keywords) {
     await withLimit(reading, HEDGE_MS).catch(() => {});
     if (grade !== 'ok') await readSource(discover);
   }
-  if (ownDone || grade !== 'ok') await reading;
+  // 정해 둔 게시판이 목록이라도 열렸으면 검색이 끝날 때까지 기다린다.
+  if (ownDone || ownListed || grade !== 'ok') await reading;
 
   const durationMs = Date.now() - startedAt;
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findBoardLinks, looksLikeNotices, parseGyeonggiJson, parseYeonggwangJson } from '../scripts/crawl.mjs';
+import { findBoardLinks, isBusyBoard, looksLikeNotices, parseGyeonggiJson, parseYeonggwangJson } from '../scripts/crawl.mjs';
 import { parseNoticeTableHtml } from '../scripts/parsers.mjs';
 
 test('영광군·경기도 목록과 시·도 누리집의 원문 주소를 읽는다', () => {
@@ -61,4 +61,10 @@ test('메뉴 경로나 되풀이되는 부서 이름은 공고 목록으로 보�
 test('통합검색 화면과 다른 기관 누리집은 게시판 후보에 넣지 않는다', () => {
   const html = `<a href="/search.web?sstring=x">공고</a><a href="https://council.example.go.kr/list.do">공고</a><a href="https://www.other.go.kr/gosi/list.do">고시공고</a><a href="/gosi/list.do">고시/공고</a>`;
   assert.deepEqual(findBoardLinks(html, 'https://www.example.go.kr/'), ['https://www.example.go.kr/gosi/list.do']);
+});
+
+test('드문드문 올라오는 게시판은 고시공고 게시판으로 보지 않는다', () => {
+  const on = (...dates) => dates.map((date) => ({ title: '위원 모집 공고', noticeNo: '', date }));
+  assert.equal(isBusyBoard(on('2026-12-03', '2026-10-14', '2025-11-29', '2025-10-21', '2025-10-13'), '2026-12-24'), false);
+  assert.equal(isBusyBoard(on('2026-12-24', '2026-12-23', '2026-12-22', '2026-12-10', '2026-12-01'), '2026-12-24'), true);
 });
