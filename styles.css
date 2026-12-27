@@ -277,7 +277,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round
 .notice-title:hover { color: var(--blue); text-decoration: underline; text-underline-offset: 3px; }
 .notice-title mark { background: #ffe9a8; color: inherit; }
 .notice-sub { margin: 4px 0 0; font-size: 15px; color: var(--sub); word-break: keep-all; overflow-wrap: anywhere; }
-.notice-sub span { display: inline-block; margin-right: 8px; }
+.notice-sub span, .notice-sub time { display: inline-block; margin-right: 8px; }
+.notice-sub time { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .mark {
   flex: none;
