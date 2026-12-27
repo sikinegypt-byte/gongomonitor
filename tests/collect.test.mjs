@@ -146,3 +146,10 @@ test('한국 서버에 나눠 맡기고, 도중에 실패해도 앞서 읽은 �
   assert.equal((await crawlInTurns(ids, half)).sources.length, 40);
   await assert.rejects(crawlInTurns(ids, async () => { throw new Error('끊김'); }));
 });
+
+test('묶음표만 다르게 적은 같은 공고는 한 번만 보이고, 누리집 게시판도 함께 읽는다', () => {
+  const make = (title, noticeNo, k) => ({ id: k, municipalityId: 'a', date: '2026-12-24', matchedKeywords: [], title, noticeNo, url: `https://${k}.kr/1` });
+  assert.equal(dedupeNotices([make('2027년 『사업A 센터』 채용 공고', '', 'x'), make('2027년 사업A 센터 채용 공고', 'CC구 공고 제2026-1호', 'y')]).length, 1);
+  const nowon = MUNICIPALITIES.find((m) => m.id === 'seoul-nowon');
+  assert.ok(nowon.sources.some((s) => s.alwaysSupplement && s.url.includes('www.nowon.kr')));
+});
