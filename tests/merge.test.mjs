@@ -90,3 +90,13 @@ test('늘 읽던 게시판에서 읽은 것을 홈페이지에서 대신 찾은 
   const r = [{ status: 'ok' }, { status: 'ok', fallback: true }, { status: 'partial' }, { status: 'error' }].map(statusRank);
   assert.deepEqual(r, [3, 2, 1, 0]);
 });
+
+test('앞서 모은 공고 가운데 제목·게시판이 틀린 것은 이어 가지 않음', async () => {
+  const { isKept } = await import('../scripts/status.mjs');
+  const kept = (title, url = 'https://example.go.kr/v?n=1', more = {}) => isKept({ title, url, noticeNo: '', ...more });
+  for (const t of ['뉴스 > 시정소식 > 공고/고시', '산림과', '평내동', '000-0000-0000']) assert.equal(kept(t), false, t);
+  for (const t of ['최고공고', '조례 공포', '도로점용허가', '산림과 기간제 근로자 채용', '통장 위촉 결과', '도로 사업 효과']) assert.equal(kept(t), true, t);
+  assert.equal(kept('분묘개장공고', 'https://www.seosan.go.kr/www/selectBbsNttView.do?key=1262&bbsNo=103&nttNo=1'), false);
+  assert.equal(kept('도로 지정 공고', 'https://www.geumsan.go.kr/kr/html/a.html', { dateUnknown: true }), false);
+  assert.equal(kept('도로 지정 공고', 'https://example.go.kr/a', { dateUnknown: true }), true);
+});

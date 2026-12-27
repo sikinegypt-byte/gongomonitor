@@ -821,3 +821,13 @@ export const MUNICIPALITIES = [
     },
   ]),
 ];
+
+/** 고시공고 게시판이 아니어서 읽지 않는 곳. 앞서 모은 공고에서도 뺀다. */
+const OTHER_BOARDS = [
+  /^https?:\/\/www\.seosan\.go\.kr\/www\/selectBbsNtt\w+\.do\?(?:.*&)?bbsNo=103(?:&|$)/,
+  /^https?:\/\/www\.jinan\.go\.kr\/board\/\w+\.jinan\?(?:.*&)?boardId=BBS_0000140(?:&|$)/,
+  /^https?:\/\/www\.yongin\.go\.kr\/user\/bbs\/BD_selectBbs\w*\.do\?(?:.*&)?q_bbsCode=(?:1001|1170)(?:&|$)/,
+  /^https?:\/\/www\.chungju\.go\.kr\/www\/selectBbsNtt\w+\.do\?(?:.*&)?bbsNo=289(?:&|$)/,
+];
+
+export const isOtherBoard = (url = '') => OTHER_BOARDS.some((re) => re.test(url));
