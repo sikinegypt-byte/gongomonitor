@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { crawlInTurns } from '../scripts/crawl-remote.mjs';
 import { matchKeywords, parseNoticeTableHtml } from '../scripts/parsers.mjs';
 import { findPageParam, findPager, findSearchForm, judgeSearch, searchAll } from '../scripts/search.mjs';
 import { findBoardLinks, findMainLinks, gradeOf, parseDamyangJson } from '../scripts/crawl.mjs';
@@ -123,4 +124,25 @@ test('같은 공고를 합칠 때 첨부파일 주소보다 공고 글 주소를
     assert.equal(out.length, 1);
     assert.equal(out[0].url, page.url);
   }
+});
+
+test('두 게시판에 실린 같은 번호의 공고는 한 번만 보인다', () => {
+  const make = (noticeNo, k) => ({ id: noticeNo, municipalityId: 'a', date: '2026-12-24', matchedKeywords: [], title: '도로 개설공사 열람 공고', noticeNo, url: `https://${k}.kr/view?id=1` });
+  const count = (...nos) => dedupeNotices(nos.map((no, i) => make(no, `h${i}`))).length;
+  assert.equal(count('BB시 농업기술센터 공고 제2026-42호', '농업기술센터 공고 제2026-42호'), 1);
+  assert.equal(count('고시공고번호 : 공고 제2026-42호', 'BB시 CC구 공고 제2026-42호'), 1);
+  assert.equal(count('BB시 DD동 공고 제2026-75호', 'BB시 EE동 공고 제2026-75호'), 2);
+  assert.equal(count('BB시 공고 제2026-42호', 'BB시 공고 제2026-43호'), 2);
+});
+
+test('한국 서버에 나눠 맡기고, 도중에 실패해도 앞서 읽은 것은 쓴다', async () => {
+  const ids = Array.from({ length: 90 }, (_, i) => `m${i}`);
+  const sizes = [];
+  const ok = async (part) => (sizes.push(part.length), { updatedAt: 'x', sources: part.map((id) => ({ id })), notices: [] });
+  assert.equal((await crawlInTurns(ids, ok)).sources.length, 90);
+  assert.deepEqual(sizes, [40, 40, 10]);
+  let n = 0;
+  const half = async (part) => { if (n++) throw new Error('끊김'); return ok(part); };
+  assert.equal((await crawlInTurns(ids, half)).sources.length, 40);
+  await assert.rejects(crawlInTurns(ids, async () => { throw new Error('끊김'); }));
 });

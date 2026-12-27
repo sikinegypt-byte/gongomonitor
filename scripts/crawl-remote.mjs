@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_KEYWORDS, MUNICIPALITIES } from './municipalities.mjs';
 import { listUnread } from './crawl.mjs';
 import { maskWords, writeShard } from './private.mjs';
@@ -43,10 +43,36 @@ async function requestCrawl(url, secret, ids, keywords) {
       }
       throw new Error(`HTTP ${res.status} ${text.slice(0, 200)}`);
     } catch (err) {
-      if (tries >= 2) throw err;
+      if (tries >= 2 || err.name === 'TimeoutError') throw err;
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
+}
+
+/** 한 번에 맡기면 시간 안에 답이 오지 않으므로 나눠 맡긴다. 시간이 모자라거나 실패하면 그때까지 읽은 것만 돌려준다. */
+export async function crawlInTurns(ids, request, { size = 40, limitMs = 300_000 } = {}) {
+  const startedAt = Date.now();
+  const all = { updatedAt: '', sources: [], notices: [] };
+  for (let i = 0; i < ids.length; i += size) {
+    if (i > 0 && Date.now() - startedAt > limitMs) {
+      console.log(`[gongomonitor-kr] 시간이 모자라 ${ids.length - i}곳은 읽지 못함`);
+      break;
+    }
+    try {
+      const part = await request(ids.slice(i, i + size));
+      if (!Array.isArray(part?.sources) || !Array.isArray(part?.notices)) {
+        throw new Error('국내 수집 응답 형식이 올바르지 않음');
+      }
+      all.updatedAt = part.updatedAt || all.updatedAt;
+      all.sources.push(...part.sources);
+      all.notices.push(...part.notices);
+    } catch (err) {
+      if (all.sources.length === 0) throw err;
+      console.log(`[gongomonitor-kr] ${err.message} — 앞서 읽은 것만 씀`);
+      break;
+    }
+  }
+  return all;
 }
 
 async function main() {
@@ -71,10 +97,7 @@ async function main() {
 
   const startedAt = Date.now();
   console.log(`[gongomonitor-kr] 국내 수집 요청: ${ids.length}곳`);
-  const payload = await requestCrawl(url, secret, ids, DEFAULT_KEYWORDS);
-  if (!Array.isArray(payload?.sources) || !Array.isArray(payload?.notices)) {
-    throw new Error('국내 수집 응답 형식이 올바르지 않음');
-  }
+  const payload = await crawlInTurns(ids, (part) => requestCrawl(url, secret, part, DEFAULT_KEYWORDS));
 
   for (const st of payload.sources) {
     const icon = { ok: 'OK ', partial: 'PRT' }[st.status] || 'ERR';
@@ -100,7 +123,9 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  console.error('[gongomonitor-kr] Error:', err.message);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error('[gongomonitor-kr] Error:', err.message);
+    process.exit(1);
+  });
+}
