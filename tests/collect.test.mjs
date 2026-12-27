@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MUNICIPALITIES } from '../scripts/municipalities.mjs';
 import { crawlInTurns } from '../scripts/crawl-remote.mjs';
 import { matchKeywords, parseNoticeTableHtml } from '../scripts/parsers.mjs';
 import { findPageParam, findPager, findSearchForm, judgeSearch, searchAll } from '../scripts/search.mjs';
