@@ -142,3 +142,11 @@ test('버튼·스크립트로 여는 게시판도 공고 글 주소를 잡는다
   ];
   for (const [base, link, url] of cases) assert.equal(read(base, link), url);
 });
+
+test('고시공고가 아닌 게시판은 홈페이지에서 찾아도 읽지 않는다', () => {
+  const html = `<a href="/portal/board/post/list.do?bcIdx=153&mid=0201020000">채널 공고</a>
+    <a href="/portal/board/post/list.do?bcIdx=1530&mid=0201">일반 공고</a>`;
+  assert.deepEqual(findBoardLinks(html, 'https://www.gumi.go.kr/'), [
+    'https://www.gumi.go.kr/portal/board/post/list.do?bcIdx=1530&mid=0201',
+  ]);
+});
