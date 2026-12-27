@@ -18,6 +18,7 @@ const HTML_ENTITIES = {
 
 export function decodeHtmlEntities(str = '') {
   return str
+    .replace(/&amp;(?=#x?[0-9a-f]+;)/gi, '&')
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
       const code = parseInt(hex, 16);
       return Number.isFinite(code) ? String.fromCodePoint(code) : '';
@@ -160,6 +161,14 @@ function buildSaeolDetailUrl(mgtNo, { host, protocol = 'https', seCode = '01,02,
   return `${protocol}://${host}/emwp/gov/mogaha/ntis/web/ofr/action/OfrAction.do?${params.toString()}`;
 }
 
+const DAEJEON_GU_HOSTS = {
+  seogu: 'eminwon.seogu.go.kr',
+  yuseonggu: 'eminwon.yuseong.go.kr',
+  djjunggu: 'eminwon.djjunggu.go.kr',
+  donggu: 'eminwon.donggu.go.kr',
+  daedeokgu: 'eminwon.daedeok.go.kr',
+};
+
 function extractSaeolMgtNo(str = '') {
   if (!str) return '';
   const paramMatch = str.match(/not_ancmt_mgt_no=(\d+)/i);
@@ -216,6 +225,10 @@ export function isRealTitle(title = '', noticeNo = '') {
     /\uFFFD|[\uF900-\uFAFF]/.test(t + noticeNo)
   );
 }
+
+/** 부서 칸에 함께 적힌 전화번호를 뗀다. */
+const cleanDepartment = (text = '') =>
+  text.replace(/\s*\(?\s*(?:☎\s*)?0\d{1,2}\s*[-)]\s*\d{3,4}\s*-\s*\d{4}\s*\)?\s*$/, '').trim();
 
 function detectColumns(headerCells) {
   const map = { no: -1, noticeNo: -1, title: -1, dept: -1, date: -1, org: -1 };
@@ -325,13 +338,15 @@ function parseRowHeuristically(row, colMap, options) {
         .sort((a, b) => b.text.length - a.text.length)[0];
   }
 
-  const title = (titleCell?.linkText || titleCell?.text || '').trim();
+  const title = (titleCell?.linkText || titleCell?.text || '')
+    .replace(/\s+(?:새로운\s?글|새\s?글)$/, '')
+    .trim();
   if (title.length < 2 || !isRealTitle(title, noticeNo)) {
     return null;
   }
 
-  let department = colMap.dept >= 0 && cells[colMap.dept] ? cells[colMap.dept].text : '';
-  if (department === title || department.length > 35 || isNoticeNoLike(department)) {
+  let department = colMap.dept >= 0 && cells[colMap.dept] ? cleanDepartment(cells[colMap.dept].text) : '';
+  if (department === title || /^\d+$/.test(department) || department.length > 35 || isNoticeNoLike(department)) {
     const titleIdx = titleCell ? cells.indexOf(titleCell) : -1;
     const afterTitle = titleIdx >= 0 ? cells.slice(titleIdx + 1) : [];
     const altDept = afterTitle.find(
@@ -343,7 +358,7 @@ function parseRowHeuristically(row, colMap, options) {
         !isNoticeNoLike(c.text) &&
         c.text !== title
     );
-    department = altDept ? altDept.text : '';
+    department = altDept ? cleanDepartment(altDept.text) : '';
   }
   const org = colMap.org >= 0 && cells[colMap.org] ? cells[colMap.org].text : '';
 
@@ -420,6 +435,23 @@ function parseRowHeuristically(row, colMap, options) {
   for (const [page, call, param] of plainViews) {
     const m = page.test(options.baseUrl || '') && onclickSource.match(call);
     if (m) url = `${options.baseUrl.split('?')[0]}?${param}=${m[1]}`;
+  }
+
+  // 누르면 스크립트로 넘어가는 게시판의 상세 화면 주소.
+  const scriptViews = [
+    [/^https?:\/\/www\.gwanak\.go\.kr\/site\/gwanak\/ex\/bbsNew\/List\.do/, /doBbsFView\(\s*'(\d+)'/, (no, u) =>
+      `/site/gwanak/ex/bbsNew/View.do?not_ancmt_mgt_no=${no}&typeCode=${u.searchParams.get('typeCode') || '1'}`],
+    [/^https?:\/\/www\.ansan\.go\.kr\/www\/common\/bbs\/selectPageListBbs\.do/, /fnGoDetail\(\s*'?(\d+)/, (no, u) =>
+      `/www/common/bbs/selectBbsDetail.do?bbs_code=${u.searchParams.get('bbs_code') || ''}&bbs_seq=${no}`],
+    [/^https?:\/\/www\.gb\.go\.kr\/page\/(?:10109\/67\.do|link\.do\?mn=10109)/, /boardList\.view\(\s*'(\d+)'/, (no) =>
+      `/board/view.do?mn=10109&pageNo=67&pageDtlOrdrNo=1&boardMngNo=71&boardNo=${no}`],
+    [/^https?:\/\/www\.daejeon\.go\.kr\/drh\/MediaList\.do/, /popupCenterNew\(\s*'(\w+)'\s*,\s*'(\d+)'/, (org, u, no) =>
+      DAEJEON_GU_HOSTS[org] && buildSaeolDetailUrl(no, { host: DAEJEON_GU_HOSTS[org] })],
+  ];
+  for (const [page, call, view] of scriptViews) {
+    const m = page.test(options.baseUrl || '') && onclickSource.match(call);
+    const link = m && view(m[1], new URL(options.baseUrl), m[2]);
+    if (link) url = new URL(link, options.baseUrl).toString();
   }
 
   if (url === options.baseUrl && /daeguSidoGosiList\.do/.test(options.baseUrl || '')) {

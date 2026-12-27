@@ -68,3 +68,28 @@ test('드문드문 올라오는 게시판은 고시공고 게시판으로 보지
   assert.equal(isBusyBoard(on('2026-12-03', '2026-10-14', '2025-11-29', '2025-10-21', '2025-10-13'), '2026-12-24'), false);
   assert.equal(isBusyBoard(on('2026-12-24', '2026-12-23', '2026-12-22', '2026-12-10', '2026-12-01'), '2026-12-24'), true);
 });
+
+test('부서 칸의 전화번호·날짜, 제목 끝 새글 표시를 떼고 스크립트 링크를 상세 주소로 읽음', async () => {
+  const { parseNoticeTableHtml } = await import('../scripts/parsers.mjs');
+  const gwanak = parseNoticeTableHtml(
+    `<table><tr><th>번호</th><th>공고번호</th><th>제목</th><th>공고일자</th><th>마감일자</th><th>담당부서</th><th>등록일</th><th>조회수</th></tr>
+     <tr><td>1</td><td>사업A 공고 제2026-1호</td><td><a href="#view" onclick="doBbsFView('42665');return false;">도로점용허가기간 만료 안내</a>
+     <td>2026-12-24</td><td>2027-01-07</td><td>도시관리과</td><td>20261224</td><td>2</td></tr></table>`,
+    { baseUrl: 'https://www.gwanak.go.kr/site/gwanak/ex/bbsNew/List.do?typeCode=1' }
+  )[0];
+  assert.doesNotMatch(gwanak.department, /\d/);
+  assert.equal(gwanak.url, 'https://www.gwanak.go.kr/site/gwanak/ex/bbsNew/View.do?not_ancmt_mgt_no=42665&typeCode=1');
+  const phone = parseNoticeTableHtml(
+    `<table><tr><th>번호</th><th>제목</th><th>담당부서</th><th>등록일</th></tr>
+     <tr><td>1</td><td><a href="/v?n=1">면접시험 합격자 공고 새로운글</a></td><td>건축과 ( 055-000-0000 )</td><td>2026-12-24</td></tr></table>`,
+    { baseUrl: 'https://example.go.kr/list' }
+  )[0];
+  assert.equal(phone.department, '건축과');
+  assert.equal(phone.title, '면접시험 합격자 공고');
+});
+
+test('상세 화면에서 등록일을 읽음', async () => {
+  const { detailDate } = await import('../scripts/crawl.mjs');
+  assert.equal(detailDate('<li>담당부서 : 건축과</li><li>등록일 : 2026-05-21</li>'), '2026-05-21');
+  assert.equal(detailDate('<p>내용</p>'), '');
+});
