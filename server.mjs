@@ -363,6 +363,71 @@ async function handleCrawl(req, res) {
   }
 }
 
+async function verifySchedulerOidc(authHeader = '') {
+  const expectedEmail = String(process.env.SCHEDULER_SA_EMAIL || '').trim();
+  const expectedAud = String(process.env.SCHEDULER_AUDIENCE || '').trim();
+  if (!expectedEmail || !expectedAud) return false;
+  const m = String(authHeader).match(/^Bearer\s+(.+)$/i);
+  if (!m) return false;
+  try {
+    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(m[1].trim())}`, {
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return false;
+    const info = await res.json();
+    return (
+      info.email === expectedEmail &&
+      String(info.email_verified) === 'true' &&
+      String(info.aud || '').startsWith(expectedAud)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function handleDispatch(req, res) {
+  const ok = verifyBearerToken(req.headers.authorization) || (await verifySchedulerOidc(req.headers.authorization));
+  if (!ok) {
+    res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'Unauthorized' }));
+    return;
+  }
+
+  const repo = String(process.env.GITHUB_REPO || '').trim();
+  const token = String(process.env.GITHUB_DISPATCH_TOKEN || '').trim();
+  if (!repo || !token) {
+    res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'GitHub dispatch not configured' }));
+    return;
+  }
+
+  try {
+    const ghRes = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/crawl.yml/dispatches`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'gongomonitor-scheduler',
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify({ ref: 'main' }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (ghRes.status === 204 || ghRes.ok) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, dispatched: true }));
+      return;
+    }
+    const detail = (await ghRes.text().catch(() => '')).slice(0, 200);
+    res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, status: ghRes.status, error: detail }));
+  } catch (err) {
+    res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: err.message }));
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
@@ -376,6 +441,10 @@ const server = http.createServer(async (req, res) => {
     if (ENABLE_KR_CRAWLER) {
       if (pathname === '/api/crawl' && req.method === 'POST') {
         await handleCrawl(req, res);
+        return;
+      }
+      if (pathname === '/api/dispatch' && req.method === 'POST') {
+        await handleDispatch(req, res);
         return;
       }
       if (pathname === '/healthz') {

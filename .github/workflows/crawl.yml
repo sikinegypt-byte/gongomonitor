@@ -15,8 +15,9 @@ concurrency:
 
 jobs:
   crawl-mac:
-    name: 수집 (macOS)
+    name: 수집 (보령)
     runs-on: macos-latest
+    continue-on-error: true
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -62,13 +63,13 @@ jobs:
 
   retry:
     name: 재수집
-    needs: [crawl, crawl-mac]
+    needs: [crawl]
     if: always()
-    # 지자체가 막는 접속 주소가 컴퓨터마다 달라, 못 읽은 곳을 세 대가 함께 다시 읽는다.
+    # 지자체가 막는 접속 주소가 컴퓨터마다 달라, 못 읽은 곳을 우분투·윈도우가 함께 다시 읽는다.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
