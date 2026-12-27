@@ -5,8 +5,7 @@ import { MUNICIPALITIES, DEFAULT_KEYWORDS, REGIONS } from './municipalities.mjs'
 import { pruneAndSortNotices } from './crawl.mjs';
 import { fetchEumNationwideSupplement } from './eum-supplement.mjs';
 import { hideSearchWords, readShard } from './private.mjs';
-import { isRealTitle } from './parsers.mjs';
-import { addNotice, decideSource, dedupeNotices, isDirect, statusRank } from './status.mjs';
+import { addNotice, isKept, decideSource, dedupeNotices, isDirect, statusRank } from './status.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -77,7 +76,7 @@ async function main() {
   const existing = await loadExisting();
   const mergedNotices = new Map();
   for (const n of existing?.notices || []) {
-    if (isRealTitle(n.title, n.noticeNo)) mergedNotices.set(n.id, n);
+    if (isKept(n)) mergedNotices.set(n.id, n);
   }
 
   const nowIso = new Date().toISOString();
