@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { MUNICIPALITIES, DEFAULT_KEYWORDS } from './municipalities.mjs';
+import { MUNICIPALITIES, DEFAULT_KEYWORDS, isOtherBoard } from './municipalities.mjs';
 import { fetchPage, encodeEucKrPercent } from './http.mjs';
 import { hideSearchWords, maskWords, readShard, writeShard } from './private.mjs';
 import { kstDate } from './status.mjs';
@@ -520,7 +520,7 @@ export function findBoardLinks(html, baseUrl) {
     } catch {
       continue;
     }
-    if (!isSameSite(abs, baseUrl) || /\/\/council\.|\/search\b|search\.|[?&]sstring=/i.test(abs)) continue;
+    if (!isSameSite(abs, baseUrl) || isOtherBoard(abs) || /\/\/council\.|\/search\b|search\.|[?&]sstring=/i.test(abs)) continue;
     let score = 1;
     if (/^「?(고시|공고)[/·,.및]?(공고|고시)(더보기|바로가기)?」?$/.test(text)) score += 10;
     else if (/고시[/·]?공고|공고[/·]?고시/.test(text)) score += 6;

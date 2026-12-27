@@ -828,6 +828,7 @@ const OTHER_BOARDS = [
   /^https?:\/\/www\.jinan\.go\.kr\/board\/\w+\.jinan\?(?:.*&)?boardId=BBS_0000140(?:&|$)/,
   /^https?:\/\/www\.yongin\.go\.kr\/user\/bbs\/BD_selectBbs\w*\.do\?(?:.*&)?q_bbsCode=(?:1001|1170)(?:&|$)/,
   /^https?:\/\/www\.chungju\.go\.kr\/www\/selectBbsNtt\w+\.do\?(?:.*&)?bbsNo=289(?:&|$)/,
+  /^https?:\/\/www\.gumi\.go\.kr\/portal\/board\/post\/\w+\.do\?(?:.*&)?bcIdx=153(?:&|$)/,
 ];
 
 export const isOtherBoard = (url = '') => OTHER_BOARDS.some((re) => re.test(url));
