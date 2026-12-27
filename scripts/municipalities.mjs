@@ -313,7 +313,7 @@ export const MUNICIPALITIES = [
     ],
   }),
   basicMuni('dj-yuseong', '대전', '대전 유성구', 'yuseong.go.kr', {
-    preSources: [{ type: 'daejeon-hub', filterGu: '유성구' }],
+    postSources: [{ type: 'daejeon-hub', filterGu: '유성구', alwaysSupplement: true }],
   }),
   basicMuni('dj-daedeok', '대전', '대전 대덕구', 'daedeok.go.kr', {
     postSources: [{ type: 'daejeon-hub', filterGu: '대덕구', alwaysSupplement: true }],
@@ -369,13 +369,6 @@ export const MUNICIPALITIES = [
   }),
   basicMuni('cn-seosan', '충남', '서산시', 'seosan.go.kr', {
     seCode: '01,04,06',
-    preSources: [
-      {
-        type: 'generic-table',
-        url: 'https://www.seosan.go.kr/www/selectBbsNttList.do?bbsNo=103&key=1262',
-        searchParam: 'searchKrwd',
-      },
-    ],
   }),
   basicMuni('cn-nonsan', '충남', '논산시', 'nonsan.go.kr', {
     saeolHosts: ['eminwon.nonsan21.net', 'eminwon.nonsan.go.kr'],
@@ -633,14 +626,7 @@ export const MUNICIPALITIES = [
   basicMuni('jb-namwon', '전북', '남원시', ['namwon.go.kr']),
   basicMuni('jb-gimje', '전북', '김제시', ['gimje.go.kr']),
   basicMuni('jb-wanju', '전북', '완주군', ['wanju.go.kr']),
-  basicMuni('jb-jinan', '전북', '진안군', ['jinan.go.kr'], {
-    preSources: [
-      {
-        type: 'generic-table',
-        url: 'https://www.jinan.go.kr/board/list.jinan?boardId=BBS_0000140&menuCd=DOM_000000107001010002&categoryCode2=01',
-      },
-    ],
-  }),
+  basicMuni('jb-jinan', '전북', '진안군', ['jinan.go.kr']),
   basicMuni('jb-muju', '전북', '무주군', ['muju.go.kr']),
   basicMuni('jb-jangsu', '전북', '장수군', ['jangsu.go.kr']),
   basicMuni('jb-imsil', '전북', '임실군', ['imsil.go.kr']),
@@ -798,7 +784,7 @@ export const MUNICIPALITIES = [
     },
     {
       type: 'generic-table',
-      url: 'https://www.daejeon.go.kr/drh/drhGosiList.do?gosigbn=G&menuSeq=1907',
+      url: 'https://www.daejeon.go.kr/drh/drhGosiList.do?gosigbn=N&menuSeq=1907',
       searchParam: 'title',
     },
   ]),

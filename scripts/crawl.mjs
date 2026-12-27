@@ -22,6 +22,7 @@ import {
   extractDaejeonHubOrgParam,
   matchKeywords,
   decodeHtmlEntities,
+  stripTags,
   normalizeDate,
 } from './parsers.mjs';
 
@@ -825,6 +826,32 @@ function withLimit(promise, ms) {
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
+/** 상세 화면에 적힌 등록일. */
+export function detailDate(html = '') {
+  const m = stripTags(html).match(/(?:등록일자?|작성일자?|게시일자?|게재일자?|고시일자?|공고일자?)\s*[:：]?\s*(20\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2})/);
+  return m ? normalizeDate(m[1]) : '';
+}
+
+/** 목록에 날짜가 없는 공고는 상세 화면에서 등록일을 읽는다. 못 읽었는데 공고번호가 지난해 것이면 뺀다. */
+async function fillDates(items, listUrl, until) {
+  const jobs = [...new Set(items.filter((i) => !i.date && i.url && i.url !== listUrl).map((i) => i.url))].slice(0, 60);
+  const dates = new Map();
+  const work = async () => {
+    while (jobs.length > 0 && Date.now() < until) {
+      const url = jobs.shift();
+      try {
+        const { html } = await fetchPage(url, { timeoutMs: Math.min(10000, Math.max(1000, until - Date.now())) });
+        dates.set(url, detailDate(html));
+      } catch {}
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, work));
+  const thisYear = kstDate().slice(0, 4);
+  return items
+    .map((i) => (i.date ? i : { ...i, date: dates.get(i.url) || '' }))
+    .filter((i) => i.date || (String(i.noticeNo || '').match(/(20\d{2})\s*-/)?.[1] ?? thisYear) >= thisYear);
+}
+
 export async function crawlMunicipality(muni, keywords) {
   const startedAt = Date.now();
   const collected = [];
@@ -891,11 +918,12 @@ export async function crawlMunicipality(muni, keywords) {
   // 정해 둔 게시판이 목록이라도 열렸으면 검색이 끝날 때까지 기다린다.
   if (ownDone || ownListed || grade !== 'ok') await reading;
 
+  const dated = await fillDates(collected, endpoint, startedAt + MUNI_LIMIT_MS);
   const durationMs = Date.now() - startedAt;
 
   const seen = new Map();
   const nowIso = new Date().toISOString();
-  for (const raw of collected) {
+  for (const raw of dated) {
     const id = makeNoticeId(muni.id, raw);
     const matchedKeywords = noticeKeywords(raw, keywords);
     if (!seen.has(id)) {
