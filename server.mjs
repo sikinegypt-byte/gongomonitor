@@ -26,9 +26,20 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
-const ALLOWED_STATIC_FILES = new Set(['/index.html', '/styles.css', '/app.js']);
+const ALLOWED_STATIC_FILES = new Set([
+  '/index.html',
+  '/styles.css',
+  '/app.js',
+  '/favicon.ico',
+  '/manifest.webmanifest',
+  '/icons/favicon.svg',
+  '/icons/apple-touch-icon.png',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+]);
 const FONT_FILE_RE = /^\/lib\/pretendard\/(?:pretendard-gov\.css|LICENSE\.txt|woff2-dynamic-subset\/[\w.-]+\.woff2)$/;
 
 let liveSnapshot = {
@@ -293,7 +304,7 @@ async function handleNoticesGet(req, res) {
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Strict-Transport-Security': 'max-age=31536000',
@@ -377,12 +388,6 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (pathname === '/favicon.ico') {
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
     if (pathname === '/api/ingest' && req.method === 'POST') {
       await handleIngest(req, res);
       return;
@@ -427,14 +432,20 @@ const server = http.createServer(async (req, res) => {
     const filePath = path.join(__dirname, pathname.slice(1));
     const data = await fs.readFile(filePath);
     const ext = path.extname(filePath).toLowerCase();
+    const isBinary = ext === '.woff2' || ext === '.png' || ext === '.ico';
     const headers = {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate',
+      'Cache-Control':
+        ext === '.woff2'
+          ? 'public, max-age=31536000, immutable'
+          : ext === '.png' || ext === '.ico' || ext === '.svg'
+            ? 'public, max-age=86400'
+            : 'no-cache, must-revalidate',
       Vary: 'Accept-Encoding',
     };
 
     const acceptEncoding = String(req.headers['accept-encoding'] || '');
-    if (acceptEncoding.includes('gzip') && data.length > 1024 && ext !== '.woff2') {
+    if (acceptEncoding.includes('gzip') && data.length > 1024 && !isBinary) {
       const gz = zlib.gzipSync(data, { level: 6 });
       headers['Content-Encoding'] = 'gzip';
       res.writeHead(200, headers);
