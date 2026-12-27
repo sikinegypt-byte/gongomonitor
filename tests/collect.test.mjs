@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MUNICIPALITIES } from '../scripts/municipalities.mjs';
-import { crawlInTurns } from '../scripts/crawl-remote.mjs';
+import { crawlInTurns, rotate } from '../scripts/crawl-remote.mjs';
 import { matchKeywords, parseNoticeTableHtml } from '../scripts/parsers.mjs';
 import { findPageParam, findPager, findSearchForm, judgeSearch, searchAll } from '../scripts/search.mjs';
 import { findBoardLinks, findMainLinks, gradeOf, parseDamyangJson } from '../scripts/crawl.mjs';
@@ -146,6 +146,33 @@ test('한국 서버에 나눠 맡기고, 도중에 실패해도 앞서 읽은 �
   const half = async (part) => { if (n++) throw new Error('끊김'); return ok(part); };
   assert.equal((await crawlInTurns(ids, half)).sources.length, 40);
   await assert.rejects(crawlInTurns(ids, async () => { throw new Error('끊김'); }));
+});
+
+test('국내 수집은 두 묶음씩 맡기고, 묶음이 끝날 때마다 읽은 만큼 남긴다', async () => {
+  const ids = Array.from({ length: 160 }, (_, i) => `m${i}`);
+  let now = 0;
+  let most = 0;
+  const saved = [];
+  const slow = async (part) => {
+    most = Math.max(most, ++now);
+    await new Promise((r) => setTimeout(r, 10));
+    now--;
+    return { updatedAt: 'x', sources: part.map((id) => ({ id })), notices: [] };
+  };
+  const got = await crawlInTurns(ids, slow, { save: async (all) => { saved.push(all.sources.length); } });
+  assert.equal(most, 2);
+  assert.equal(new Set(got.sources.map((s) => s.id)).size, 160);
+  assert.equal(saved.length, 4);
+  assert.ok(saved[0] >= 40 && saved[3] === 160);
+  const late = await crawlInTurns(ids, slow, { limitMs: -1 });
+  assert.equal(late.sources.length, 40);
+});
+
+test('시각마다 시작하는 자리를 옮겨도 빠지는 곳이 없다', () => {
+  const ids = Array.from({ length: 90 }, (_, i) => i);
+  assert.equal(rotate(ids, 1)[0], 40);
+  assert.deepEqual([...rotate(ids, 500001)].sort((a, b) => a - b), ids);
+  assert.deepEqual(rotate([], 3), []);
 });
 
 test('묶음표만 다르게 적은 같은 공고는 한 번만 보이고, 누리집 게시판도 함께 읽는다', () => {
