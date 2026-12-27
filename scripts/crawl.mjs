@@ -852,6 +852,9 @@ async function fillDates(items, listUrl, until) {
     .filter((i) => i.date || (String(i.noticeNo || '').match(/(20\d{2})\s*-/)?.[1] ?? thisYear) >= thisYear);
 }
 
+/** 지자체의 공고 서버 대신 읽는 곳. 이것만 읽혔으면 재수집 때 원래 서버를 다시 읽는다. */
+export const isSubstitute = (src) => src.type === 'homepage-discover' || src.type === 'daejeon-hub';
+
 export async function crawlMunicipality(muni, keywords) {
   const startedAt = Date.now();
   const collected = [];
@@ -864,10 +867,10 @@ export async function crawlMunicipality(muni, keywords) {
   const accept = (got, src) => {
     collected.push(...got.items);
     const g = gradeOf(got);
-    const better = rank[g] > rank[grade] || (g === grade && fallback && src.type !== 'homepage-discover');
+    const better = rank[g] > rank[grade] || (g === grade && fallback && !isSubstitute(src));
     if (!better) return;
     grade = g;
-    fallback = src.type === 'homepage-discover';
+    fallback = isSubstitute(src);
     endpoint = got.endpoint;
     note =
       g === 'stale'
