@@ -64,7 +64,10 @@ export function decideSource({ muni, current, prev, eumCount, matchedCount, nowM
   };
 }
 
-const bareTitle = (t) => foldText(t).replace(/(\.{2,}|…)$/, '');
+const bareTitle = (t) => foldText(t).replace(/(\.{2,}|…)$/, '').replace(/[·・•‧]/g, '');
+
+/** '○○군 공고 제2026-12호'의 '제2026-12호'. 기관 이름을 줄여 적은 번호와 견준다. */
+const numberOf = (no) => no.match(/제20\d{2}-\d+호/)?.[0] || no;
 
 export function dedupeNotices(notices) {
   const kept = [];
@@ -76,7 +79,7 @@ export function dedupeNotices(notices) {
     const t = bareTitle(n.title);
     const no = foldText(n.noticeNo);
     const at = day.findIndex(({ n: o, t: ot, no: ono }) => {
-      if (no && ono && no !== ono) return false;
+      if (no && ono && no !== ono && !(n.url === o.url && numberOf(no) === numberOf(ono))) return false;
       if (!no && !ono && n.url !== o.url && t === ot) return false;
       if (n.sourceTag !== o.sourceTag) return false;
       return t.length >= 8 && ot.length >= 8 && (t.startsWith(ot) || ot.startsWith(t));

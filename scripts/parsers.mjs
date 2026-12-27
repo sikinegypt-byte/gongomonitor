@@ -194,8 +194,45 @@ function resolveLink(href, baseUrl) {
   }
 }
 
+/** 누르면 스크립트로 넘어가는 게시판의 상세 화면 주소. [게시판 주소, 누를 때의 글귀, 상세 주소 만들기] */
+const SCRIPT_VIEWS = [
+  [/^https?:\/\/www\.gwanak\.go\.kr\/site\/gwanak\/ex\/bbsNew\/List\.do/, /doBbsFView\(\s*'(\d+)'/, (no, u) =>
+    `/site/gwanak/ex/bbsNew/View.do?not_ancmt_mgt_no=${no}&typeCode=${u.searchParams.get('typeCode') || '1'}`],
+  [/^https?:\/\/www\.ansan\.go\.kr\/www\/common\/bbs\/selectPageListBbs\.do/, /fnGoDetail\(\s*'?(\d+)/, (no, u) =>
+    `/www/common/bbs/selectBbsDetail.do?bbs_code=${u.searchParams.get('bbs_code') || ''}&bbs_seq=${no}`],
+  [/^https?:\/\/www\.gb\.go\.kr\/page\/(?:10109\/67\.do|link\.do\?mn=10109)/, /boardList\.view\(\s*'(\d+)'/, (no) =>
+    `/board/view.do?mn=10109&pageNo=67&pageDtlOrdrNo=1&boardMngNo=71&boardNo=${no}`],
+  [/^https?:\/\/www\.daejeon\.go\.kr\/drh\/MediaList\.do/, /popupCenterNew\(\s*'(\w+)'\s*,\s*'(\d+)'/, (org, u, no) =>
+    DAEJEON_GU_HOSTS[org] && buildSaeolDetailUrl(no, { host: DAEJEON_GU_HOSTS[org] })],
+  [/\/prog\/saeolGosi\/.+\/list\.do/, /data-(?:list-no|not-ancmt-mgt-no)="(\d+)"/, (no, u) =>
+    `${u.pathname.replace(/list\.do$/, 'view.do')}?notAncmtMgtNo=${no}`],
+  [/\/portal\/saeol\/gosi\/list\.do/, /gosiView\(\s*'\w+'\s*,\s*'\w+'\s*,\s*'(\d+)'/, (no, u) =>
+    `/portal/saeol/gosi/view.do?mId=${u.searchParams.get('mId') || ''}&notAncmtMgtNo=${no}`],
+  [/\/portal\/saeol\/gosiList\.do/, /boardView\(\s*'\d+'\s*,\s*'(\d+)'/, (no, u) =>
+    `/portal/saeol/gosiView.do?notAncmtMgtNo=${no}&mId=${u.searchParams.get('mId') || ''}`],
+  [/^https?:\/\/www\.gokseong\.go\.kr\/board\/GosiList\.do/, /searchDetail\(\s*'(\d+)'/, (no, u) =>
+    `/board/GosiView.do?menuNo=${u.searchParams.get('menuNo') || ''}&not_ancmt_mgt_no=${no}`],
+  [/^https?:\/\/www\.paju\.go\.kr\/user\/board\/BD_board\.list\.do/, /jsView\(\s*'(\d+)'\s*,\s*'(\d+)'/, (code, u, no) =>
+    `/user/board/BD_board.view.do?bbsCd=${code}&q_ctgCd=${u.searchParams.get('q_ctgCd') || ''}&seq=${no}`],
+  [/^https?:\/\/www\.donggu\.go\.kr\/dg\/kor\/article\/\w+/, /article\.view\(\s*'(\d+)'/, (no, u) =>
+    `${u.pathname.match(/^\/dg\/kor\/article\/\w+/)[0]}/${no}`],
+  [/^https?:\/\/www\.sokcho\.go\.kr\/sc\/portal\/sokchonews\/notification/, /notification-view-btn"\s+data-key="(\d+)"/, (no, u) =>
+    `${u.pathname}?notAncmtMgtNo=${no}`],
+  [/^https?:\/\/www\.seongnam\.go\.kr\/pm010301/, /f_view\(\s*'(\d+)'/, (no) => `/pm010301/${no}`],
+];
+
+/** 스크립트로 넘어가는 게시판이면 상세 화면 주소, 아니면 빈칸. */
+function scriptViewUrl(source, baseUrl = '') {
+  for (const [page, call, view] of SCRIPT_VIEWS) {
+    const m = page.test(baseUrl) && source.match(call);
+    const link = m && view(m[1], new URL(baseUrl), m[2]);
+    if (link) return new URL(link, baseUrl).toString();
+  }
+  return '';
+}
+
 function isNoticeNoLike(text = '') {
-  return /^(?:[가-힣a-zA-Z0-9()·\s]{0,24}(?:고시|공고)\s*)?제\s*20\d{2}\s*[-–]\s*\d+\s*호$/.test(text.trim());
+  return /^(?:[가-힣a-zA-Z0-9()·.\s]{0,24}(?:고시|공고)\s*)?제\s*20\d{2}\s*[-–]\s*\d+\s*호$/.test(text.trim());
 }
 
 const HEADER_WORDS = new Set([
@@ -215,7 +252,7 @@ function isHeaderOnlyTitle(title = '') {
 function isDepartmentOnly(t = '') {
   return (
     /^[가-힣0-9·]{1,14}(?:과|동|면|읍|팀|담당관|보건소|사업소)$/.test(t) &&
-    !/고시|공고|공람|열람|안내|모집|결정|인가|처분|송달|통지|허가|신청|예고|결과|효과|성과|계획/.test(t)
+    !/고시|공고|공람|열람|안내|모집|결정|인가|처분|송달|통지|허가|신청|예고|결과|효과|(?<![조양육])성과|계획/.test(t)
   );
 }
 
@@ -448,22 +485,7 @@ function parseRowHeuristically(row, colMap, options) {
     if (m) url = `${options.baseUrl.split('?')[0]}?${param}=${m[1]}`;
   }
 
-  // 누르면 스크립트로 넘어가는 게시판의 상세 화면 주소.
-  const scriptViews = [
-    [/^https?:\/\/www\.gwanak\.go\.kr\/site\/gwanak\/ex\/bbsNew\/List\.do/, /doBbsFView\(\s*'(\d+)'/, (no, u) =>
-      `/site/gwanak/ex/bbsNew/View.do?not_ancmt_mgt_no=${no}&typeCode=${u.searchParams.get('typeCode') || '1'}`],
-    [/^https?:\/\/www\.ansan\.go\.kr\/www\/common\/bbs\/selectPageListBbs\.do/, /fnGoDetail\(\s*'?(\d+)/, (no, u) =>
-      `/www/common/bbs/selectBbsDetail.do?bbs_code=${u.searchParams.get('bbs_code') || ''}&bbs_seq=${no}`],
-    [/^https?:\/\/www\.gb\.go\.kr\/page\/(?:10109\/67\.do|link\.do\?mn=10109)/, /boardList\.view\(\s*'(\d+)'/, (no) =>
-      `/board/view.do?mn=10109&pageNo=67&pageDtlOrdrNo=1&boardMngNo=71&boardNo=${no}`],
-    [/^https?:\/\/www\.daejeon\.go\.kr\/drh\/MediaList\.do/, /popupCenterNew\(\s*'(\w+)'\s*,\s*'(\d+)'/, (org, u, no) =>
-      DAEJEON_GU_HOSTS[org] && buildSaeolDetailUrl(no, { host: DAEJEON_GU_HOSTS[org] })],
-  ];
-  for (const [page, call, view] of scriptViews) {
-    const m = page.test(options.baseUrl || '') && onclickSource.match(call);
-    const link = m && view(m[1], new URL(options.baseUrl), m[2]);
-    if (link) url = new URL(link, options.baseUrl).toString();
-  }
+  url = scriptViewUrl([onclickSource, ...cells.map((c) => c.raw)].join(' '), options.baseUrl) || url;
 
   if (url === options.baseUrl && /daeguSidoGosiList\.do/.test(options.baseUrl || '')) {
     const m = onclickSource.match(/fn_goLinkView\s*\(\s*'(\d+)'\s*,\s*'(\w+)'/);
@@ -574,7 +596,7 @@ function parseNoticeListFallback(html, options = {}) {
     }
     if (!url) {
       const href = extractAttr(pickedLink[1], 'href');
-      url = resolveLink(href, options.baseUrl) || options.baseUrl;
+      url = scriptViewUrl(inner, options.baseUrl) || resolveLink(href, options.baseUrl) || options.baseUrl;
     }
 
     const dedupeKey = `${noticeNo}|${title}|${date}`;

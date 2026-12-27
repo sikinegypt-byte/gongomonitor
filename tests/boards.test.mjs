@@ -111,3 +111,34 @@ test('대전시 모음 게시판만 읽힌 구는 재수집 때 다시 읽음', 
   assert.equal(isSubstitute({ type: 'saeol' }), false);
   assert.equal(isSubstitute({ type: 'generic-table' }), false);
 });
+
+test('버튼·스크립트로 여는 게시판도 공고 글 주소를 잡는다', () => {
+  const read = (baseUrl, link) =>
+    parseNoticeTableHtml(
+      `<table><tr><th>번호</th><th>고시공고번호</th><th>제목</th><th>담당부서</th><th>등록일</th></tr>
+       <tr><td>1</td><td>사업A 공고 제2026-1호</td><td>${link}</td><td>건설과</td><td>2026-12-24</td></tr></table>`,
+      { baseUrl }
+    )[0].url;
+  const t = '도로 개설공사 열람 공고';
+  const cases = [
+    ['https://www.yesan.go.kr/prog/saeolGosi/GOSI/kor/sub04_03_01/list.do', `<button class="link button_view" data-list-no="4801">${t}</button>`,
+      'https://www.yesan.go.kr/prog/saeolGosi/GOSI/kor/sub04_03_01/view.do?notAncmtMgtNo=4801'],
+    ['https://www.seocheon.go.kr/prog/saeolGosi/PREVIOUS/kor/sub04_06_08/list.do', `<a href="#" class="btn-view" data-not-ancmt-mgt-no="4680">${t}</a>`,
+      'https://www.seocheon.go.kr/prog/saeolGosi/PREVIOUS/kor/sub04_06_08/view.do?notAncmtMgtNo=4680'],
+    ['https://www.gbmg.go.kr/portal/saeol/gosi/list.do?mId=0301060000', `<a href="#" onclick="gosiView('portal', 'list', '4566', '0301060000', '1'); return false;">${t}</a>`,
+      'https://www.gbmg.go.kr/portal/saeol/gosi/view.do?mId=0301060000&notAncmtMgtNo=4566'],
+    ['https://www.anseong.go.kr/portal/saeol/gosiList.do?mId=0501040000&token=1', `<a href="#" onclick="javascript:boardView('1', '7591');return false;">${t}</a>`,
+      'https://www.anseong.go.kr/portal/saeol/gosiView.do?notAncmtMgtNo=7591&mId=0501040000'],
+    ['https://www.gokseong.go.kr/board/GosiList.do?menuNo=102001003000', `<a href="#" onclick="javaScript:searchDetail('3536')">${t}</a>`,
+      'https://www.gokseong.go.kr/board/GosiView.do?menuNo=102001003000&not_ancmt_mgt_no=3536'],
+    ['https://www.paju.go.kr/user/board/BD_board.list.do?bbsCd=1022&q_ctgCd=4063', `<a href="javascript:void(0)" onclick="jsView('1022', '20261226112115797', 'N', 'Y'); return false;">${t}</a>`,
+      'https://www.paju.go.kr/user/board/BD_board.view.do?bbsCd=1022&q_ctgCd=4063&seq=20261226112115797'],
+    ['https://www.donggu.go.kr/dg/kor/article/recruitAnnounce', `<a href="#" onclick="article.view('1444');">${t}</a>`,
+      'https://www.donggu.go.kr/dg/kor/article/recruitAnnounce/1444'],
+    ['https://www.sokcho.go.kr/sc/portal/sokchonews/notification', `<a href="#nolink" class="notification-view-btn" data-key="3487">${t}</a>`,
+      'https://www.sokcho.go.kr/sc/portal/sokchonews/notification?notAncmtMgtNo=3487'],
+    ['https://www.seongnam.go.kr/pm010301', `<a href="javascript:void();" onclick="javascript:f_view('1573'); return false;">${t}</a>`,
+      'https://www.seongnam.go.kr/pm010301/1573'],
+  ];
+  for (const [base, link, url] of cases) assert.equal(read(base, link), url);
+});
