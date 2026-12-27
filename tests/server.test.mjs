@@ -64,7 +64,7 @@ test('화면 파일만 내주고 보안 머리글을 붙인다', async () => {
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
   assert.match(page.headers.get('content-security-policy'), /manifest-src 'self'/);
-  for (const p of ['/favicon.ico', '/manifest.webmanifest', '/icons/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png']) {
+  for (const p of ['/favicon.ico', '/manifest.webmanifest', '/icons/favicon-32.png', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png']) {
     assert.equal((await fetch(BASE + p)).status, 200, p);
   }
   for (const p of ['/server.mjs', '/data/', '/scripts/crawl.mjs', '/lib/pretendard/..%2f..%2fserver.mjs']) {
