@@ -66,7 +66,7 @@ export function decideSource({ muni, current, prev, eumCount, matchedCount, nowM
   };
 }
 
-const bareTitle = (t) => foldText(t).replace(/(\.{2,}|…)$/, '').replace(/[·・•‧]/g, '');
+const bareTitle = (t) => foldText(t).replace(/(\.{2,}|…)$/, '').replace(/[·・•‧「」『』《》〈〉<>"'‘’“”]/g, '');
 
 /** '○○군 공고 제2026-12호'의 '제2026-12호'. 기관 이름을 줄여 적은 번호와 견준다. */
 const numberOf = (no) => no.match(/제20\d{2}-\d+호/)?.[0] || no;

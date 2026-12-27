@@ -133,7 +133,18 @@ export const MUNICIPALITIES = [
   }),
   seoulMuni('seoul-gangbuk', '서울 강북구', 'gangbuk', 'gangbuk.go.kr'),
   seoulMuni('seoul-dobong', '서울 도봉구', 'dobong', 'dobong.go.kr'),
-  seoulMuni('seoul-nowon', '서울 노원구', 'nowon', 'nowon.kr'),
+  basicMuni('seoul-nowon', '서울', '서울 노원구', 'nowon.kr', {
+    saeolHosts: ['nowon.eminwon.seoul.kr'],
+    // 새올에 없는 공고가 누리집 게시판에만 올라오기도 해서 늘 함께 읽는다.
+    postSources: [
+      {
+        type: 'generic-table',
+        url: 'https://www.nowon.kr/www/user/bbs/BD_selectBbsList.do?q_bbsCode=1003&q_clCode=0&q_estnColumn1=11&q_ntceSiteCode=11&q_rowPerPage=50&q_searchKeyTy=sj___1002',
+        searchParam: 'q_searchVal',
+        alwaysSupplement: true,
+      },
+    ],
+  }),
   seoulMuni('seoul-ep', '서울 은평구', 'eunpyeong', 'ep.go.kr', ['eminwon.ep.go.kr']),
   seoulMuni('seoul-sdm', '서울 서대문구', 'sdm', 'sdm.go.kr'),
   seoulMuni('seoul-mapo', '서울 마포구', 'mapo', 'mapo.go.kr'),
