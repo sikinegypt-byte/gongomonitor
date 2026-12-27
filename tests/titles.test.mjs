@@ -46,3 +46,16 @@ test('첨부파일 주소를 공고 주소로 쓰지 않는다', () => {
   assert.match(read(`<a href="javascript:opView('20261224182951155');">도로 개설공사 공고</a>`), /BD_selectBbs\.do\?q_bbsCode=1003.*q_bbscttSn=20261224182951155$/);
   assert.match(read('<a href="#">도로 개설공사 공고</a>'), /BD_selectBbsList/);
 });
+
+test('공고를 한 줄씩 늘어놓은 목록을 모두 읽는다', () => {
+  const item = (i) => `<li><a href="?amode=view&mgtNo=${100 + i}&cd=01"><strong>도로 개설공사 ${i}구간 열람 공고</strong>
+    <span>고시번호 : BB시 공고 제2026-${20 + i}호</span><span>등록일 : 2026-12-24</span><span>공고기간 : 2026-12-24~2026-12-31</span><span>담당부서 : 건설과</span></a></li>`;
+  const menu = '<ul><li>홈</li><li>알림</li><li>기준일 2026-12-24</li></ul>';
+  for (const n of [10, 3, 1]) {
+    const list = parseNoticeTableHtml(`${menu}<ul>${Array.from({ length: n }, (_, i) => item(i + 1)).join('')}</ul>`, { baseUrl: 'https://a.kr/b.web' });
+    assert.equal(list.length, n);
+    assert.equal(list[0].title, '도로 개설공사 1구간 열람 공고');
+    assert.match(list[0].noticeNo, /공고 제2026-21호$/);
+    assert.match(list[0].url, /mgtNo=101/);
+  }
+});

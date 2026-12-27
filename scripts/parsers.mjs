@@ -545,6 +545,8 @@ function parseRowHeuristically(row, colMap, options) {
 function parseNoticeListFallback(html, options = {}) {
   const results = [];
   const seen = new Set();
+  // 번호·등록일을 이름표와 함께 적은 목록이면 한 건뿐이어도 공고로 본다.
+  let labeled = false;
   const isSaeolPage =
     options.mode === 'saeol' ||
     /\/emwp\/.*(?:OfrAction\.do|OfrNotAncmt)/i.test(options.baseUrl || '');
@@ -625,6 +627,7 @@ function parseNoticeListFallback(html, options = {}) {
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
+    labeled ||= /고시번호\s*[:：]/.test(text) && /등록일\s*[:：]/.test(text);
     const deptMatch = text.match(/담당부서\s*[:：]\s*([가-힣0-9()·\s]{2,20})/);
     results.push({
       noticeNo,
@@ -635,7 +638,7 @@ function parseNoticeListFallback(html, options = {}) {
       url,
     });
   }
-  return results.length >= 2 ? results : [];
+  return results.length >= 2 || labeled ? results : [];
 }
 
 function extractUlTables(html) {
@@ -663,6 +666,8 @@ function extractUlTables(html) {
         linkText: aMatch ? stripTags(aMatch[2]) : '',
       });
     }
+    // 칸마다 제 링크와 날짜가 있으면 공고 하나의 칸들이 아니라 공고 여러 건을 늘어놓은 목록이다.
+    if (cells.filter((c) => (c.href || c.onclick) && normalizeDate(c.text)).length >= 2) continue;
     if (cells.length >= 3 && cells.length <= 12) {
       const isHeader =
         cells.every((c) => !c.href && !c.onclick) &&
