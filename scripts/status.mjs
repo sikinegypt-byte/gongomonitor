@@ -71,6 +71,9 @@ const bareTitle = (t) => foldText(t).replace(/(\.{2,}|…)$/, '').replace(/[·�
 /** '○○군 공고 제2026-12호'의 '제2026-12호'. 기관 이름을 줄여 적은 번호와 견준다. */
 const numberOf = (no) => no.match(/제20\d{2}-\d+호/)?.[0] || no;
 
+/** 공고 글이 아니라 첨부파일을 내려받는 주소. */
+const isFile = (url = '') => /download/i.test(url);
+
 export function dedupeNotices(notices) {
   const kept = [];
   const byDay = new Map();
@@ -96,6 +99,7 @@ export function dedupeNotices(notices) {
     const full = t.length > old.t.length ? n : old.n;
     const merged = {
       ...full,
+      url: isFile(full.url) ? (full === n ? old.n : n).url : full.url,
       id: first.id,
       firstSeenAt: first.firstSeenAt,
       noticeNo: old.n.noticeNo || n.noticeNo,
