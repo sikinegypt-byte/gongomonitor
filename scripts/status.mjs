@@ -1,4 +1,5 @@
-import { foldText } from './parsers.mjs';
+import { foldText, isRealTitle } from './parsers.mjs';
+import { isOtherBoard } from './municipalities.mjs';
 
 const CACHE_GRACE_MS = 5 * 3600 * 1000;
 
@@ -19,6 +20,13 @@ export function addNotice(map, notice) {
       : notice
   );
 }
+
+/** 날짜가 상세 화면에만 있는 게시판. 날짜를 모른 채 모아 둔 것은 빼고 등록일을 다시 읽는다. */
+const DATED_IN_DETAIL = /^https?:\/\/www\.(?:geumsan|gimje)\.go\.kr\//;
+
+/** 앞서 모은 공고 가운데 이어 갈 것. */
+export const isKept = (n) =>
+  isRealTitle(n.title, n.noticeNo) && !isOtherBoard(n.url) && !(n.dateUnknown && DATED_IN_DETAIL.test(n.url));
 
 export const isDirect = (s) => s?.status === 'ok' || s?.status === 'partial';
 

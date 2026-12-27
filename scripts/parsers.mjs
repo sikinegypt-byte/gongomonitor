@@ -211,6 +211,14 @@ function isHeaderOnlyTitle(title = '') {
   return words.length > 0 && words.every((w) => HEADER_WORDS.has(w));
 }
 
+/** '산림과'·'평내동'처럼 부서 이름만 있는 글자. '조례 공포'·'최고공고'는 제목이다. */
+function isDepartmentOnly(t = '') {
+  return (
+    /^[가-힣0-9·]{1,14}(?:과|동|면|읍|팀|담당관|보건소|사업소)$/.test(t) &&
+    !/고시|공고|공람|열람|안내|모집|결정|인가|처분|송달|통지|허가|신청|예고|결과|효과|성과|계획/.test(t)
+  );
+}
+
 /** 제목 칸에 번호·날짜·표 머리글·깨진 글자가 들어온 것을 가린다. */
 export function isRealTitle(title = '', noticeNo = '') {
   const t = String(title).trim();
@@ -221,6 +229,9 @@ export function isRealTitle(title = '', noticeNo = '') {
     isNoticeNoLike(t) ||
     (normalizeDate(t) && t.length <= 12) ||
     isHeaderOnlyTitle(t) ||
+    /\S > \S/.test(t) ||
+    /^[\d\s()-]+$/.test(t) ||
+    isDepartmentOnly(t) ||
     /class\s*=\s*["']|"\s*>|<\s*[a-z/]/i.test(t) ||
     /\uFFFD|[\uF900-\uFAFF]/.test(t + noticeNo)
   );
