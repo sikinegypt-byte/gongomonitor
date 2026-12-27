@@ -103,3 +103,11 @@ test('구청 누리집의 새올 목록에서 상세 주소를 읽음', async ()
   );
   assert.equal(n.url, 'https://example.go.kr/prog/saeolGosi/GOSI/kor/sub04_02_01/view.do?notAncmtMgtNo=55667');
 });
+
+test('대전시 모음 게시판만 읽힌 구는 재수집 때 다시 읽음', async () => {
+  const { isSubstitute } = await import('../scripts/crawl.mjs');
+  assert.equal(isSubstitute({ type: 'daejeon-hub' }), true);
+  assert.equal(isSubstitute({ type: 'homepage-discover' }), true);
+  assert.equal(isSubstitute({ type: 'saeol' }), false);
+  assert.equal(isSubstitute({ type: 'generic-table' }), false);
+});
