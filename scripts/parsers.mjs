@@ -405,7 +405,7 @@ function parseRowHeuristically(row, colMap, options) {
 
   if (url === options.baseUrl && options.baseUrl) {
     if (/\/saeolGosi\/.*\/list\.do/i.test(options.baseUrl)) {
-      const m = onclickSource.match(/fn_search_detail\s*\(\s*['"]?(\d{3,})['"]?/i);
+      const m = onclickSource.match(/fn_search_(?:detail|view)\s*\(\s*['"]?(\d{3,})['"]?/i);
       if (m) {
         try {
           const u = new URL(options.baseUrl);

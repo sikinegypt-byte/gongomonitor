@@ -93,3 +93,13 @@ test('상세 화면에서 등록일을 읽음', async () => {
   assert.equal(detailDate('<li>담당부서 : 건축과</li><li>등록일 : 2026-05-21</li>'), '2026-05-21');
   assert.equal(detailDate('<p>내용</p>'), '');
 });
+
+test('구청 누리집의 새올 목록에서 상세 주소를 읽음', async () => {
+  const { parseNoticeTableHtml } = await import('../scripts/parsers.mjs');
+  const [n] = parseNoticeTableHtml(
+    `<table><tr><th>순번</th><th>공고번호</th><th>제목</th><th>담당부서</th><th>게재일자</th></tr>
+     <tr><td>1</td><td>BB구 고시 제2026-1호</td><td><a href="#" onclick="fn_search_view('55667'); return false;">실시계획인가 고시</a></td><td>건축과</td><td>2026-12-24</td></tr></table>`,
+    { baseUrl: 'https://example.go.kr/prog/saeolGosi/GOSI/kor/sub04_02_01/list.do' }
+  );
+  assert.equal(n.url, 'https://example.go.kr/prog/saeolGosi/GOSI/kor/sub04_02_01/view.do?notAncmtMgtNo=55667');
+});
