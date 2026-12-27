@@ -71,6 +71,12 @@ const bareTitle = (t) => foldText(t).replace(/(\.{2,}|…)$/, '').replace(/[·�
 /** '○○군 공고 제2026-12호'의 '제2026-12호'. 기관 이름을 줄여 적은 번호와 견준다. */
 const numberOf = (no) => no.match(/제20\d{2}-\d+호/)?.[0] || no;
 
+/** 두 게시판에 함께 실린 같은 공고인지. 한쪽이 앞에 붙는 기관 이름을 줄여 적은 것만 같다고 본다. */
+function sameNumber(a, b) {
+  const [x, y] = [a, b].map((no) => no.replace(/^(고시공고번호|고시번호|공고번호)?[:：]?\d*(?=[가-힣])/, ''));
+  return numberOf(x) !== x && numberOf(x) === numberOf(y) && (x.endsWith(y) || y.endsWith(x));
+}
+
 /** 공고 글이 아니라 첨부파일을 내려받는 주소. */
 const isFile = (url = '') => /download/i.test(url);
 
@@ -84,7 +90,10 @@ export function dedupeNotices(notices) {
     const t = bareTitle(n.title);
     const no = foldText(n.noticeNo);
     const at = day.findIndex(({ n: o, t: ot, no: ono }) => {
-      if (no && ono && no !== ono && !(n.url === o.url && numberOf(no) === numberOf(ono))) return false;
+      if (no && ono && no !== ono) {
+        const same = n.url === o.url ? numberOf(no) === numberOf(ono) : t === ot && sameNumber(no, ono);
+        if (!same) return false;
+      }
       if (!no && !ono && n.url !== o.url && t === ot) return false;
       if (n.sourceTag !== o.sourceTag) return false;
       return t.length >= 8 && ot.length >= 8 && (t.startsWith(ot) || ot.startsWith(t));

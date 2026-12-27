@@ -98,7 +98,7 @@ jobs:
     needs: [crawl, crawl-mac, retry]
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 22
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -120,7 +120,7 @@ jobs:
           ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
           GOSI_INGEST_SECRET: ${{ secrets.GOSI_INGEST_SECRET }}
           GOSI_KR_COLLECTOR_URL: ${{ secrets.GOSI_KR_COLLECTOR_URL }}
-        run: timeout 360 node scripts/crawl-remote.mjs --retry-from=shards --out=shards/shard-kr.json
+        run: timeout 620 node scripts/crawl-remote.mjs --retry-from=shards --out=shards/shard-kr.json
       - name: Merge shards
         env:
           ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
