@@ -3,6 +3,7 @@ import https from 'node:https';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import dns from 'node:dns';
+import { MUNICIPALITIES } from './municipalities.mjs';
 
 const customDnsResolver = new dns.Resolver();
 try {
@@ -30,7 +31,13 @@ function resilientLookup(hostname, options, callback) {
   });
 }
 
-const insecureAgent = new https.Agent({
+const httpsAgent = new https.Agent({
+  keepAlive: false,
+  lookup: resilientLookup,
+});
+
+/** 인증서나 암호 방식이 오래된 지자체 누리집용. 공개된 공고 목록을 읽을 때만 쓴다. */
+const oldSiteAgent = new https.Agent({
   rejectUnauthorized: false,
   keepAlive: false,
   minVersion: 'TLSv1',
@@ -40,6 +47,24 @@ const insecureAgent = new https.Agent({
     (crypto.constants.SSL_OP_LEGACY_SERVER_CONNECT || 0) |
     (crypto.constants.SSL_OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION || 0),
 });
+
+/** 'www.aa.go.kr' → 'aa.go.kr', 'aa.eminwon.seoul.kr' → 'eminwon.seoul.kr' */
+const siteOf = (host) => host.toLowerCase().split('.').slice(-3).join('.');
+
+const MUNI_SITES = new Set(
+  MUNICIPALITIES.flatMap((m) => [m.homepage, ...m.sources.map((s) => s.url || (s.host ? `https://${s.host}` : ''))])
+    .filter((u) => /^https?:/.test(u || ''))
+    .map((u) => siteOf(new URL(u).hostname))
+);
+
+/** 수집 대상으로 적어 둔 지자체 누리집인지 */
+export const isMuniHost = (host) => MUNI_SITES.has(siteOf(host));
+
+const TLS_ERROR =
+  /^(EPROTO|ERR_TLS_|ERR_SSL_|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_|HOSTNAME_MISMATCH|INVALID_CA|INVALID_PURPOSE)/;
+
+/** 기본 방식으로 연결되지 않아 oldSiteAgent로 읽은 곳 */
+const oldHosts = new Set();
 
 const httpAgent = new http.Agent({
   keepAlive: false,
@@ -223,6 +248,7 @@ export async function fetchPage(url, options = {}) {
     maxRedirects = 6,
     cookies = new Map(),
     followClientRedirects = false,
+    allowOldTls = isMuniHost,
   } = options;
 
   let currentUrl = url;
@@ -256,7 +282,8 @@ export async function fetchPage(url, options = {}) {
       currentBody = buf;
     }
 
-    const resData = await new Promise((resolve, reject) => {
+    const send = (agent) => new Promise((resolve, reject) => {
+      let secured = false;
       const req = lib.request(
         {
           protocol: parsed.protocol,
@@ -265,7 +292,7 @@ export async function fetchPage(url, options = {}) {
           path: parsed.pathname + parsed.search,
           method: currentMethod,
           headers: reqHeaders,
-          agent: isHttps ? insecureAgent : httpAgent,
+          agent,
           timeout: timeoutMs,
         },
         (res) => {
@@ -304,19 +331,43 @@ export async function fetchPage(url, options = {}) {
       req.on('socket', (socket) => {
         if (socket.connecting) socket.once('connect', connected);
         else connected();
+        socket.once('secureConnect', () => {
+          secured = true;
+        });
       });
       req.on('close', connected);
 
       req.on('timeout', () => {
         req.destroy(new Error(`Timeout after ${timeoutMs}ms`));
       });
-      req.on('error', reject);
+      req.on('error', (err) => {
+        err.beforeTls = isHttps && !secured;
+        reject(err);
+      });
 
       if (currentBody != null) {
         req.write(currentBody);
       }
       req.end();
     });
+
+    let resData;
+    if (!isHttps) {
+      resData = await send(httpAgent);
+    } else if (oldHosts.has(parsed.hostname)) {
+      resData = await send(oldSiteAgent);
+    } else {
+      try {
+        resData = await send(httpsAgent);
+      } catch (err) {
+        const code = String(err.code || '');
+        const tlsFailed = TLS_ERROR.test(code) || (err.beforeTls && code === 'ECONNRESET');
+        if (!tlsFailed || !allowOldTls(parsed.hostname)) throw err;
+        resData = await send(oldSiteAgent);
+        oldHosts.add(parsed.hostname);
+        console.warn(`[인증서 예외] ${parsed.hostname} (${code})`);
+      }
+    }
 
     if (
       [301, 302, 303, 307, 308].includes(resData.statusCode) &&

@@ -974,7 +974,7 @@ export async function crawlMunicipality(muni, keywords) {
         : errorText.includes(BLOCKED_NOTE)
           ? `${BLOCKED_NOTE} | ${errorText}`
           : /[Tt]imeout|socket hang up|ECONNRESET/.test(errorText)
-            ? `접속이 안 됨 (해외 접속 차단일 수 있음) | ${errorText}`
+            ? `접속이 안 됨 | ${errorText}`
             : `게시판을 읽지 못함 | ${errorText}`;
 
   return {

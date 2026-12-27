@@ -210,7 +210,8 @@ async function handleIngest(req, res) {
       await saveSnapshotToFirestore(gzipBuffer, meta);
       storedInFirestore = true;
     } catch (err) {
-      firestoreError = err.message;
+      console.warn('[gongomonitor] Firestore save failed:', err.message);
+      firestoreError = '저장하지 못함';
     }
 
     liveSnapshot = { ...snapshot, source: storedInFirestore ? 'firestore' : 'memory' };
@@ -227,8 +228,9 @@ async function handleIngest(req, res) {
       })
     );
   } catch (err) {
+    console.warn('[gongomonitor] request failed:', err.message);
     res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: false, error: err.message }));
+    res.end(JSON.stringify({ ok: false, error: '요청을 처리하지 못했습니다' }));
   }
 }
 
@@ -358,8 +360,9 @@ async function handleCrawl(req, res) {
     res.writeHead(200, headers);
     res.end(raw);
   } catch (err) {
+    console.warn('[gongomonitor] request failed:', err.message);
     res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: false, error: err.message }));
+    res.end(JSON.stringify({ ok: false, error: '요청을 처리하지 못했습니다' }));
   }
 }
 
@@ -419,12 +422,13 @@ async function handleDispatch(req, res) {
       res.end(JSON.stringify({ ok: true, dispatched: true }));
       return;
     }
-    const detail = (await ghRes.text().catch(() => '')).slice(0, 200);
+    console.warn('[gongomonitor] dispatch failed:', ghRes.status, (await ghRes.text().catch(() => '')).slice(0, 200));
     res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: false, status: ghRes.status, error: detail }));
+    res.end(JSON.stringify({ ok: false, status: ghRes.status, error: '수집을 시작하지 못했습니다' }));
   } catch (err) {
+    console.warn('[gongomonitor] request failed:', err.message);
     res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: false, error: err.message }));
+    res.end(JSON.stringify({ ok: false, error: '수집을 시작하지 못했습니다' }));
   }
 }
 
