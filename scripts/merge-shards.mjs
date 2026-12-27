@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MUNICIPALITIES, DEFAULT_KEYWORDS, REGIONS } from './municipalities.mjs';
+import { MUNICIPALITIES, DEFAULT_KEYWORDS, REGIONS, isOtherBoard } from './municipalities.mjs';
 import { pruneAndSortNotices } from './crawl.mjs';
 import { fetchEumNationwideSupplement } from './eum-supplement.mjs';
 import { hideSearchWords, readShard } from './private.mjs';
@@ -99,7 +99,7 @@ async function main() {
       if (statusRank(sourceById.get(s.id)) > statusRank(s)) continue;
       sourceById.set(s.id, isDirect(s) ? { ...s, lastOkAt: nowIso } : s);
     }
-    for (const notice of raw.notices || []) addNotice(mergedNotices, notice);
+    for (const notice of raw.notices || []) if (!isOtherBoard(notice.url)) addNotice(mergedNotices, notice);
   }
   if (readCount === 0) throw new Error('열 수 있는 수집 파일이 없음');
 
