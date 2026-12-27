@@ -5,6 +5,7 @@ data/
 shards/
 retry/
 tests/
+docs/
 README.md
 .DS_Store
 *.log
