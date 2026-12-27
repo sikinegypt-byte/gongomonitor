@@ -103,3 +103,13 @@ test('parseDamyangJson parses JSON list payload', () => {
   assert.equal(n.title, '군계획시설 열람공고');
   assert.equal(n.date, '2026-12-24');
 });
+
+test('기관 이름만 줄여 적은 같은 공고는 하나로 합친다', () => {
+  const base = { municipalityId: 'bs-gijang', date: '2026-12-21', matchedKeywords: [], url: 'https://example.kr/view?no=1' };
+  const a = { ...base, id: 'a', noticeNo: '사업A 공고 제2026-2281호', title: '도로 개설공사 열람공고[소로 1호선]', firstSeenAt: '2' };
+  const b = { ...base, id: 'b', noticeNo: 'AA도 사업A 공고 제2026-2281호', title: '도로 개설공사 열람공고[소로...', firstSeenAt: '1' };
+  const out = dedupeNotices([a, b]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].title, a.title);
+  assert.equal(dedupeNotices([a, { ...b, url: 'https://example.kr/view?no=2' }]).length, 2);
+});
