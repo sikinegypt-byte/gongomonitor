@@ -310,7 +310,9 @@
         <span class="tile kind-${kind.id}" title="${kind.name}"><svg aria-hidden="true" viewBox="0 0 24 24">${kind.icon}</svg></span>
         <div class="notice-text">
           <a class="notice-title" href="${escapeHtml(n.url)}" target="_blank" rel="noopener noreferrer">${highlightText(n.title, terms)}</a>
-          <p class="notice-sub">${sub.map((t) => `<span>${escapeHtml(t)}</span>`).join('')}</p>
+          <p class="notice-sub">${
+            n.date ? `<time datetime="${escapeHtml(n.date)}">${escapeHtml(n.date.replaceAll('-', '.'))}</time>` : ''
+          }${sub.map((t) => `<span>${escapeHtml(t)}</span>`).join('')}</p>
         </div>
         <button type="button" class="mark ${saved ? 'is-saved' : ''}" data-bookmark-id="${escapeHtml(n.id)}" aria-pressed="${saved}" aria-label="북마크" title="${
           saved ? '북마크 빼기' : '북마크에 담기'
