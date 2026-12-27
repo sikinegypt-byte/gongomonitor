@@ -218,6 +218,8 @@ const SCRIPT_VIEWS = [
     `${u.pathname.match(/^\/dg\/kor\/article\/\w+/)[0]}/${no}`],
   [/^https?:\/\/www\.sokcho\.go\.kr\/sc\/portal\/sokchonews\/notification/, /notification-view-btn"\s+data-key="(\d+)"/, (no, u) =>
     `${u.pathname}?notAncmtMgtNo=${no}`],
+  [/^https?:\/\/www\.nowon\.kr\/www\/user\/bbs\/BD_selectBbsList\.do/, /opView\(\s*'(\d+)'/, (no, u) =>
+    `/www/user/bbs/BD_selectBbs.do?q_bbsCode=${u.searchParams.get('q_bbsCode') || ''}&q_clCode=${u.searchParams.get('q_clCode') || ''}&q_estnColumn1=${u.searchParams.get('q_estnColumn1') || ''}&q_ntceSiteCode=${u.searchParams.get('q_ntceSiteCode') || ''}&q_bbscttSn=${no}`],
   [/^https?:\/\/www\.seongnam\.go\.kr\/pm010301/, /f_view\(\s*'(\d+)'/, (no) => `/pm010301/${no}`],
 ];
 
@@ -229,6 +231,27 @@ function scriptViewUrl(source, baseUrl = '') {
     if (link) return new URL(link, baseUrl).toString();
   }
   return '';
+}
+
+const TITLE_LABEL = /\s*(?:고시번호|공고번호|고시공고번호|등록일|공고기간|게재기간|담당자 연락처|담당부서)\s*[:：].*$/s;
+const TITLE_TAIL = /\s+(?:새로운\s?글|새\s?글|new|N|첨부파일(?:\s?있음)?)$/;
+
+/** 제목 칸에 함께 적힌 번호·등록일·담당부서와 새 글 표시를 뗀다. */
+export function cleanTitle(title = '') {
+  let t = String(title).replace(TITLE_LABEL, '').trim();
+  // 휴대폰용 한 줄(날짜 | 담당자 | 제목)과 제목이 함께 적힌 칸.
+  const mobile = t.match(/^20\d{2}-\d{2}-\d{2}\s*\|[^|]{0,20}\|\s*(.+)$/s);
+  if (mobile) {
+    t = mobile[1].trim();
+    const half = t.slice(0, Math.floor(t.length / 2)).trim();
+    if (half && t.slice(half.length).trim() === half) t = half;
+  }
+  for (let prev = ''; prev !== t; ) {
+    prev = t;
+    t = t.replace(TITLE_TAIL, '').replace(/\s+NEW$/i, '').trim();
+  }
+  const dated = t.match(/^(?:[가-힣]{1,9}(?:과|동|실)\s+)?(.{6,}?(?:고시|공고|안내))\s+20\d{2}-\d{2}-\d{2}$/);
+  return dated ? dated[1] : t || String(title).trim();
 }
 
 function isNoticeNoLike(text = '') {
@@ -386,9 +409,7 @@ function parseRowHeuristically(row, colMap, options) {
         .sort((a, b) => b.text.length - a.text.length)[0];
   }
 
-  const title = (titleCell?.linkText || titleCell?.text || '')
-    .replace(/\s+(?:새로운\s?글|새\s?글)$/, '')
-    .trim();
+  const title = cleanTitle(titleCell?.linkText || titleCell?.text || '');
   if (title.length < 2 || !isRealTitle(title, noticeNo)) {
     return null;
   }
@@ -447,7 +468,7 @@ function parseRowHeuristically(row, colMap, options) {
   if (!url) {
     url =
       resolveLink(titleCell?.href, options.baseUrl) ||
-      cells.map((c) => resolveLink(c.href, options.baseUrl)).find(Boolean) ||
+      cells.map((c) => resolveLink(c.href, options.baseUrl)).find((u) => u && !/download/i.test(u)) ||
       options.baseUrl;
   }
 
@@ -599,6 +620,7 @@ function parseNoticeListFallback(html, options = {}) {
       url = scriptViewUrl(inner, options.baseUrl) || resolveLink(href, options.baseUrl) || options.baseUrl;
     }
 
+    title = cleanTitle(title);
     const dedupeKey = `${noticeNo}|${title}|${date}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);

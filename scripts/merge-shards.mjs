@@ -4,8 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { MUNICIPALITIES, DEFAULT_KEYWORDS, REGIONS, isOtherBoard } from './municipalities.mjs';
 import { pruneAndSortNotices } from './crawl.mjs';
 import { fetchEumNationwideSupplement } from './eum-supplement.mjs';
+import { cleanTitle } from './parsers.mjs';
 import { hideSearchWords, readShard } from './private.mjs';
 import { addNotice, isKept, decideSource, dedupeNotices, isDirect, statusRank } from './status.mjs';
+import { fillTitles, isCut } from './titles.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -76,7 +78,7 @@ async function main() {
   const existing = await loadExisting();
   const mergedNotices = new Map();
   for (const n of existing?.notices || []) {
-    if (isKept(n)) mergedNotices.set(n.id, n);
+    if (isKept(n)) mergedNotices.set(n.id, { ...n, title: cleanTitle(n.title) });
   }
 
   const nowIso = new Date().toISOString();
@@ -112,7 +114,11 @@ async function main() {
   for (const notice of eumNotices) addNotice(mergedNotices, notice);
 
   // 내보내기 직전에 모든 주소에서 검색어를 한 번 더 지운다.
-  const finalNotices = dedupeNotices(pruneAndSortNotices(mergedNotices, keywords)).map((n) => ({
+  const pruned = dedupeNotices(pruneAndSortNotices(mergedNotices, keywords));
+  const cutCount = pruned.filter((n) => isCut(n.title)).length;
+  const filledCount = await fillTitles(pruned);
+  console.log(`[merge-shards] 잘린 제목 ${cutCount}건 가운데 ${filledCount}건을 채움`);
+  const finalNotices = dedupeNotices(pruned).map((n) => ({
     ...n,
     url: hideSearchWords(n.url, keywords),
   }));

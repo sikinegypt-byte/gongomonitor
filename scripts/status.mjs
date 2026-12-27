@@ -1,5 +1,6 @@
 import { foldText, isRealTitle } from './parsers.mjs';
 import { isOtherBoard } from './municipalities.mjs';
+import { isCut } from './titles.mjs';
 
 const CACHE_GRACE_MS = 5 * 3600 * 1000;
 
@@ -14,6 +15,7 @@ export function addNotice(map, notice) {
     prev
       ? {
           ...notice,
+          title: isCut(notice.title) && !isCut(prev.title) ? prev.title : notice.title,
           date: notice.dateUnknown ? prev.date : notice.date,
           firstSeenAt: prev.firstSeenAt || notice.firstSeenAt,
         }

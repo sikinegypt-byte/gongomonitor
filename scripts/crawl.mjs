@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MUNICIPALITIES, DEFAULT_KEYWORDS, isOtherBoard } from './municipalities.mjs';
+import { fillTitles, isCut } from './titles.mjs';
 import { fetchPage, encodeEucKrPercent } from './http.mjs';
 import { hideSearchWords, maskWords, readShard, writeShard } from './private.mjs';
 import { kstDate } from './status.mjs';
@@ -855,6 +856,14 @@ async function fillDates(items, listUrl, until) {
 /** 지자체의 공고 서버 대신 읽는 곳. 이것만 읽혔으면 재수집 때 원래 서버를 다시 읽는다. */
 export const isSubstitute = (src) => src.type === 'homepage-discover' || src.type === 'daejeon-hub';
 
+/** 제목이 잘린 공고 가운데 이번에 온전한 제목을 읽을 것. 채운 제목은 합칠 때 남으므로 수집마다 다른 것을 고른다. */
+function someCut(notices) {
+  const cut = notices.filter((n) => isCut(n.title));
+  const newest = [...cut].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  const rest = cut.filter((n) => !newest.includes(n)).sort(() => Math.random() - 0.5);
+  return [...newest, ...rest.slice(0, 15)];
+}
+
 export async function crawlMunicipality(muni, keywords) {
   const startedAt = Date.now();
   const collected = [];
@@ -950,6 +959,10 @@ export async function crawlMunicipality(muni, keywords) {
   }
 
   const notices = [...seen.values()];
+  await fillTitles(someCut(notices), {
+    limitMs: Math.min(8000, startedAt + MUNI_LIMIT_MS - Date.now()),
+    workers: 2,
+  });
   const matchedCount = notices.filter((n) => n.matchedKeywords.length > 0).length;
 
   const errorText = errors.join(' ; ');
