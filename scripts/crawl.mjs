@@ -1053,7 +1053,7 @@ export function pruneAndSortNotices(mergedMap, keywords, nowMs = Date.now()) {
 }
 
 /** 다시 읽을 곳: 못 읽은 곳과, 늘 읽던 게시판이 막혀 홈페이지에서 찾은 게시판으로 대신한 곳 */
-async function listUnread(dir) {
+export async function listUnread(dir) {
   const read = new Set();
   const names = await fs.readdir(dir, { recursive: true });
   for (const name of names.filter((n) => n.endsWith('.json'))) {
@@ -1061,6 +1061,34 @@ async function listUnread(dir) {
     for (const s of sources) if (s.status === 'ok' && !s.fallback) read.add(s.id);
   }
   return MUNICIPALITIES.map((m) => m.id).filter((id) => !read.has(id));
+}
+
+export async function crawlTargets(
+  ids = [],
+  keywords = DEFAULT_KEYWORDS,
+  { shard = '', concurrency = CONCURRENCY, runLimitMs = RUN_LIMIT_MS } = {}
+) {
+  daejeonHubCachePromise = null;
+  const startedAt = Date.now();
+  const idSet = ids.length > 0 ? new Set(ids) : null;
+  const targets = MUNICIPALITIES.filter(
+    (m) => (!shard || m.shard === shard) && (!idSet || idSet.has(m.id))
+  );
+  if (targets.length === 0) {
+    return { updatedAt: new Date().toISOString(), sources: [], notices: [] };
+  }
+
+  const runLimit = startedAt + runLimitMs;
+  const results = [];
+  await runPool(targets, concurrency, async (muni) => {
+    if (Date.now() < runLimit) results.push(await crawlMunicipality(muni, keywords));
+  });
+
+  return {
+    updatedAt: new Date().toISOString(),
+    sources: results.map((r) => r.sourceStatus),
+    notices: results.flatMap((r) => r.notices),
+  };
 }
 
 async function main() {
@@ -1089,14 +1117,13 @@ async function main() {
     } municipalities (concurrency=${CONCURRENCY})`
   );
 
-  const runLimit = startedAt + RUN_LIMIT_MS;
-  const results = [];
-  await runPool(targets, CONCURRENCY, async (muni) => {
-    if (Date.now() < runLimit) results.push(await crawlMunicipality(muni, keywords));
-  });
+  const payload = await crawlTargets(
+    targets.map((m) => m.id),
+    keywords,
+    { shard: args.shard, concurrency: CONCURRENCY, runLimitMs: RUN_LIMIT_MS }
+  );
 
-  for (const r of results) {
-    const st = r.sourceStatus;
+  for (const st of payload.sources) {
     const icon = { ok: 'OK ', partial: 'PRT' }[st.status] || 'ERR';
     console.log(
       `  [${icon}] [${st.region}] ${st.name.padEnd(10)} | total=${String(st.count).padStart(
@@ -1108,11 +1135,6 @@ async function main() {
   }
 
   const outFile = path.resolve(ROOT_DIR, args.out || `shards/${args.shard || 'all'}.json`);
-  const payload = {
-    updatedAt: new Date().toISOString(),
-    sources: results.map((r) => r.sourceStatus),
-    notices: results.flatMap((r) => r.notices),
-  };
   await writeShard(outFile, payload);
   const okCount = payload.sources.filter((s) => s.status === 'ok').length;
   console.log(

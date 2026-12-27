@@ -115,6 +115,13 @@ jobs:
           ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
           GOSI_INGEST_SECRET: ${{ secrets.GOSI_INGEST_SECRET }}
         run: timeout 600 node scripts/crawl.mjs --retry-from=shards --out=shards/retry-2.json
+      - name: Crawl remaining municipalities (KR)
+        continue-on-error: true
+        env:
+          ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}
+          GOSI_INGEST_SECRET: ${{ secrets.GOSI_INGEST_SECRET }}
+          GOSI_KR_COLLECTOR_URL: ${{ secrets.GOSI_KR_COLLECTOR_URL }}
+        run: timeout 360 node scripts/crawl-remote.mjs --retry-from=shards --out=shards/shard-kr.json
       - name: Merge shards
         env:
           ARCHIVE_KEYWORDS: ${{ secrets.GOSI_ARCHIVE_KEYWORDS }}

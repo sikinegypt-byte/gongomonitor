@@ -10,8 +10,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8080);
 const HOST = '0.0.0.0';
 const MAX_INGEST_BYTES = 16 * 1024 * 1024;
+const MAX_CRAWL_REQ_BYTES = 256 * 1024;
 const MAX_SNAPSHOT_BYTES = 200 * 1024 * 1024;
 const FIRESTORE_POLL_TTL_MS = 60 * 1000;
+const ENABLE_KR_CRAWLER = process.env.ENABLE_KR_CRAWLER === '1';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -305,6 +307,51 @@ function readPathname(req) {
   }
 }
 
+async function handleCrawl(req, res) {
+  if (!verifyBearerToken(req.headers.authorization)) {
+    res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'Unauthorized' }));
+    return;
+  }
+
+  try {
+    const body = await readRequestBody(req, MAX_CRAWL_REQ_BYTES);
+    const parsed = JSON.parse(body.toString('utf-8') || '{}');
+    const ids = Array.isArray(parsed.ids)
+      ? parsed.ids.map((v) => String(v || '').trim()).filter(Boolean).slice(0, 250)
+      : [];
+    const keywords = Array.isArray(parsed.keywords)
+      ? parsed.keywords.map((v) => String(v || '').trim()).filter(Boolean).slice(0, 50)
+      : [];
+    if (ids.length === 0) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'ids array required' }));
+      return;
+    }
+
+    const { crawlTargets } = await import('./scripts/crawl.mjs');
+    const payload = await crawlTargets(ids, keywords, { concurrency: 8, runLimitMs: 240_000 });
+    const raw = Buffer.from(JSON.stringify(payload), 'utf-8');
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    const headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      Vary: 'Accept-Encoding',
+    };
+    if (acceptEncoding.includes('gzip')) {
+      headers['Content-Encoding'] = 'gzip';
+      res.writeHead(200, headers);
+      res.end(zlib.gzipSync(raw, { level: 6 }));
+      return;
+    }
+    res.writeHead(200, headers);
+    res.end(raw);
+  } catch (err) {
+    res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: err.message }));
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
@@ -312,6 +359,21 @@ const server = http.createServer(async (req, res) => {
     if (pathname === null) {
       res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Bad Request');
+      return;
+    }
+
+    if (ENABLE_KR_CRAWLER) {
+      if (pathname === '/api/crawl' && req.method === 'POST') {
+        await handleCrawl(req, res);
+        return;
+      }
+      if (pathname === '/healthz') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ status: 'ok', mode: 'kr-collector' }));
+        return;
+      }
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
       return;
     }
 
@@ -389,9 +451,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-await loadLocalFallbackSnapshot();
-refreshSnapshotFromFirestore(true).catch(() => {});
+if (!ENABLE_KR_CRAWLER) {
+  await loadLocalFallbackSnapshot();
+  refreshSnapshotFromFirestore(true).catch(() => {});
+}
 
 server.listen(PORT, HOST, () => {
-  console.log(`[gongomonitor] Listening on http://${HOST}:${PORT}`);
+  console.log(`[gongomonitor] Listening on http://${HOST}:${PORT}${ENABLE_KR_CRAWLER ? ' (kr-collector)' : ''}`);
 });

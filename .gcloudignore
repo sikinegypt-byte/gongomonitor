@@ -1,0 +1,10 @@
+.git/
+.github/
+.env*
+data/
+shards/
+retry/
+tests/
+README.md
+.DS_Store
+*.log
