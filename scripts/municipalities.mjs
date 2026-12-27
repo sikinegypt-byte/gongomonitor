@@ -313,7 +313,13 @@ export const MUNICIPALITIES = [
     ],
   }),
   basicMuni('dj-yuseong', '대전', '대전 유성구', 'yuseong.go.kr', {
-    postSources: [{ type: 'daejeon-hub', filterGu: '유성구', alwaysSupplement: true }],
+    postSources: [
+      {
+        type: 'generic-table',
+        url: 'https://www.yuseong.go.kr/prog/saeolGosi/GOSI/kor/sub04_02_01/list.do',
+      },
+      { type: 'daejeon-hub', filterGu: '유성구', alwaysSupplement: true },
+    ],
   }),
   basicMuni('dj-daedeok', '대전', '대전 대덕구', 'daedeok.go.kr', {
     postSources: [{ type: 'daejeon-hub', filterGu: '대덕구', alwaysSupplement: true }],
