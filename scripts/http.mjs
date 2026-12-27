@@ -36,9 +36,7 @@ const httpsAgent = new https.Agent({
   lookup: resilientLookup,
 });
 
-/** 인증서나 암호 방식이 오래된 지자체 누리집용. 공개된 공고 목록을 읽을 때만 쓴다. */
-const oldSiteAgent = new https.Agent({
-  rejectUnauthorized: false,
+const OLD_CIPHERS = {
   keepAlive: false,
   minVersion: 'TLSv1',
   ciphers: 'DEFAULT:@SECLEVEL=0',
@@ -46,7 +44,13 @@ const oldSiteAgent = new https.Agent({
   secureOptions:
     (crypto.constants.SSL_OP_LEGACY_SERVER_CONNECT || 0) |
     (crypto.constants.SSL_OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION || 0),
-});
+};
+
+/** 암호 방식이 오래된 지자체 누리집용. 인증서는 확인한다. */
+const oldCipherAgent = new https.Agent(OLD_CIPHERS);
+
+/** 인증서가 잘못 설치되었거나 만료된 지자체 누리집용. 공개된 공고 목록을 읽을 때만 쓴다. */
+const badCertAgent = new https.Agent({ ...OLD_CIPHERS, rejectUnauthorized: false });
 
 /** 'www.aa.go.kr' → 'aa.go.kr', 'aa.eminwon.seoul.kr' → 'eminwon.seoul.kr' */
 const siteOf = (host) => host.toLowerCase().split('.').slice(-3).join('.');
@@ -60,11 +64,34 @@ const MUNI_SITES = new Set(
 /** 수집 대상으로 적어 둔 지자체 누리집인지 */
 export const isMuniHost = (host) => MUNI_SITES.has(siteOf(host));
 
-const TLS_ERROR =
-  /^(EPROTO|ERR_TLS_|ERR_SSL_|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_|HOSTNAME_MISMATCH|INVALID_CA|INVALID_PURPOSE)/;
+const CERT_ERROR =
+  /^(ERR_TLS_CERT_|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_|HOSTNAME_MISMATCH|INVALID_CA|INVALID_PURPOSE)/;
+const CIPHER_ERROR = /^(EPROTO|ERR_SSL_)/;
 
-/** 기본 방식으로 연결되지 않아 oldSiteAgent로 읽은 곳 */
-const oldHosts = new Set();
+/** 기본 방식으로 연결되지 않은 곳과 그곳에 쓰는 방식 */
+const hostAgents = new Map();
+
+/** 기본 방식 → 오래된 암호 방식 → 인증서 예외 순서로, 앞의 것이 안 될 때만 다음으로 넘어간다. */
+async function sendHttps(send, host, allowOldTls) {
+  if (hostAgents.has(host)) return send(hostAgents.get(host));
+  let agent = httpsAgent;
+  for (;;) {
+    try {
+      const res = await send(agent);
+      if (agent !== httpsAgent) hostAgents.set(host, agent);
+      return res;
+    } catch (err) {
+      const code = String(err.code || '');
+      const badCert = CERT_ERROR.test(code);
+      const oldCipher = CIPHER_ERROR.test(code) || (err.beforeTls && code === 'ECONNRESET');
+      if (!allowOldTls(host)) throw err;
+      if (badCert && agent !== badCertAgent) agent = badCertAgent;
+      else if (oldCipher && agent === httpsAgent) agent = oldCipherAgent;
+      else throw err;
+      console.warn(`[${agent === badCertAgent ? '인증서 예외' : '오래된 암호 방식'}] ${host} (${code})`);
+    }
+  }
+}
 
 const httpAgent = new http.Agent({
   keepAlive: false,
@@ -351,23 +378,7 @@ export async function fetchPage(url, options = {}) {
       req.end();
     });
 
-    let resData;
-    if (!isHttps) {
-      resData = await send(httpAgent);
-    } else if (oldHosts.has(parsed.hostname)) {
-      resData = await send(oldSiteAgent);
-    } else {
-      try {
-        resData = await send(httpsAgent);
-      } catch (err) {
-        const code = String(err.code || '');
-        const tlsFailed = TLS_ERROR.test(code) || (err.beforeTls && code === 'ECONNRESET');
-        if (!tlsFailed || !allowOldTls(parsed.hostname)) throw err;
-        resData = await send(oldSiteAgent);
-        oldHosts.add(parsed.hostname);
-        console.warn(`[인증서 예외] ${parsed.hostname} (${code})`);
-      }
-    }
+    const resData = isHttps ? await sendHttps(send, parsed.hostname, allowOldTls) : await send(httpAgent);
 
     if (
       [301, 302, 303, 307, 308].includes(resData.statusCode) &&
