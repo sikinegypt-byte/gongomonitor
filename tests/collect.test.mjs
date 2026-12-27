@@ -113,3 +113,14 @@ test('기관 이름만 줄여 적은 같은 공고는 하나로 합친다', () =
   assert.equal(out[0].title, a.title);
   assert.equal(dedupeNotices([a, { ...b, url: 'https://example.kr/view?no=2' }]).length, 2);
 });
+
+test('같은 공고를 합칠 때 첨부파일 주소보다 공고 글 주소를 남긴다', () => {
+  const base = { municipalityId: 'a', date: '2026-12-24', matchedKeywords: [], title: '도로 개설공사 열람 공고' };
+  const file = { ...base, id: 'x', noticeNo: '', url: 'https://a.kr/zipdownload.do?id=1', firstSeenAt: '1' };
+  const page = { ...base, id: 'y', noticeNo: '사업A 공고 제2026-1호', url: 'https://a.kr/view?id=1', firstSeenAt: '2' };
+  for (const list of [[file, page], [page, file]]) {
+    const out = dedupeNotices(list);
+    assert.equal(out.length, 1);
+    assert.equal(out[0].url, page.url);
+  }
+});
