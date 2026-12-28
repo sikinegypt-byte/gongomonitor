@@ -113,7 +113,6 @@ async function main() {
   const eumNotices = await fetchEumNationwideSupplement(keywords, failedMunicipalities);
   for (const notice of eumNotices) addNotice(mergedNotices, notice);
 
-  // 내보내기 직전에 모든 주소에서 검색어를 한 번 더 지운다.
   const pruned = dedupeNotices(pruneAndSortNotices(mergedNotices, keywords));
   const cutCount = pruned.filter((n) => isCut(n.title)).length;
   const filledCount = await fillTitles(pruned);
@@ -196,11 +195,11 @@ async function main() {
 
   const sizeKb = ((await fs.stat(DATA_FILE)).size / 1024).toFixed(1);
   console.log(
-    `[merge-shards] Merged ${shardFiles.length} shards -> ${okCount}/${sources.length} OK, ${finalNotices.length} notices (${matchedTotal} matched), ${sizeKb} KB`
+    `[merge-shards] Merged ${shardFiles.length} shards -> ${okCount}/${sources.length} OK, ${finalNotices.length} notices, ${sizeKb} KB`
   );
   for (const reg of REGIONS) {
     const rs = regionSummary[reg];
-    console.log(`  - ${reg}: ${rs.ok}/${rs.total} OK | matched=${rs.matched}`);
+    console.log(`  - ${reg}: ${rs.ok}/${rs.total} OK`);
   }
 }
 

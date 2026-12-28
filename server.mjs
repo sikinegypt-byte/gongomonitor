@@ -4,6 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { isAudience } from './scripts/auth.mjs';
 import { saveSnapshotToFirestore, loadSnapshotFromFirestore } from './scripts/firestore-store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -72,7 +73,7 @@ const PUBLIC_NOTICE = [
 ];
 const PUBLIC_SOURCE = ['id', 'region', 'name', 'homepage', 'status', 'endpoint', 'lastOkAt'];
 
-/** 누구나 받는 자료. 여기 적은 칸만 내보내고, 순서에서도 무엇이 검색어에 걸렸는지 드러나지 않게 다시 세운다. */
+/** 화면이 받는 자료. 여기 적은 칸만 담아 날짜 순서로 세운다. */
 function buildPublicGzip(parsed) {
   const notices = parsed.notices
     .map((n) => pick(n, PUBLIC_NOTICE))
@@ -312,6 +313,20 @@ const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000',
 };
 
+const staticFiles = new Map();
+
+/** 화면 파일은 처음 한 번만 읽고 압축해 두고 쓴다. */
+async function loadStatic(pathname) {
+  const kept = staticFiles.get(pathname);
+  if (kept) return kept;
+  const data = await fs.readFile(path.join(__dirname, pathname.slice(1)));
+  const ext = path.extname(pathname).toLowerCase();
+  const isBinary = ext === '.woff2' || ext === '.png' || ext === '.ico';
+  const file = { ext, data, gzip: data.length > 1024 && !isBinary ? zlib.gzipSync(data, { level: 9 }) : null };
+  staticFiles.set(pathname, file);
+  return file;
+}
+
 function readPathname(req) {
   try {
     return decodeURIComponent(new URL(req.url || '/', 'http://localhost').pathname);
@@ -381,7 +396,7 @@ async function verifySchedulerOidc(authHeader = '') {
     return (
       info.email === expectedEmail &&
       String(info.email_verified) === 'true' &&
-      String(info.aud || '').startsWith(expectedAud)
+      isAudience(info.aud, expectedAud)
     );
   } catch {
     return false;
@@ -502,10 +517,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    const filePath = path.join(__dirname, pathname.slice(1));
-    const data = await fs.readFile(filePath);
-    const ext = path.extname(filePath).toLowerCase();
-    const isBinary = ext === '.woff2' || ext === '.png' || ext === '.ico';
+    const { ext, data, gzip } = await loadStatic(pathname);
     const headers = {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
       'Cache-Control':
@@ -518,11 +530,10 @@ const server = http.createServer(async (req, res) => {
     };
 
     const acceptEncoding = String(req.headers['accept-encoding'] || '');
-    if (acceptEncoding.includes('gzip') && data.length > 1024 && !isBinary) {
-      const gz = zlib.gzipSync(data, { level: 6 });
+    if (gzip && acceptEncoding.includes('gzip')) {
       headers['Content-Encoding'] = 'gzip';
       res.writeHead(200, headers);
-      res.end(gz);
+      res.end(gzip);
       return;
     }
 

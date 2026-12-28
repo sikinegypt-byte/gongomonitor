@@ -1004,7 +1004,7 @@ function noticeKeywords(n, keywords) {
   return [...found, ...via];
 }
 
-async function runPool(items, concurrency, worker) {
+export async function runPool(items, concurrency, worker) {
   const results = new Array(items.length);
   let cursor = 0;
 
@@ -1141,7 +1141,7 @@ async function main() {
     console.log(
       `  [${icon}] [${st.region}] ${st.name.padEnd(10)} | total=${String(st.count).padStart(
         3
-      )} | match=${String(st.matchedCount).padStart(2)} | ${st.durationMs}ms ${
+      )} | ${st.durationMs}ms ${
         st.error ? `| ${st.error.slice(0, 200)}` : ''
       }`
     );

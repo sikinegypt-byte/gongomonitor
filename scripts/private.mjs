@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { foldText } from './parsers.mjs';
 
-// 공개 저장소에서는 작업 사이에 넘기는 파일을 누구나 받을 수 있으므로 잠가서 넘긴다.
+// 작업 사이에 넘기는 수집 파일의 앞머리. 파일은 AES-256-GCM 으로 암호화한다.
 const MAGIC = Buffer.from('GMSHARD1');
 
 function secretText() {
@@ -33,7 +33,7 @@ export function unseal(buf, secret) {
   return Buffer.concat([d.update(buf.subarray(52)), d.final()]).toString('utf-8');
 }
 
-/** 비밀값이 있으면 잠가서, 내 컴퓨터에서 비밀값 없이 돌릴 때만 그대로 적는다. */
+/** 수집 파일을 암호화해 적는다. 내 컴퓨터에서 비밀값 없이 돌리면 그대로 적는다. */
 export async function writeShard(file, payload) {
   const secret = secretText();
   const text = JSON.stringify(payload);
@@ -60,7 +60,7 @@ function decodings(value) {
   return out;
 }
 
-/** 공고 주소에 따라온 검색 칸의 값(검색어)을 비운다. 나머지 주소는 그대로 둔다. */
+/** 공고 주소에서 검색 칸의 값을 비우고 나머지는 그대로 둔다. */
 export function hideSearchWords(url, keywords) {
   const words = new Set(keywords.map(foldText));
   return String(url || '').replace(/([?&;][^=&;#]*=)([^&;#]+)/g, (all, name, value) =>
@@ -68,7 +68,7 @@ export function hideSearchWords(url, keywords) {
   );
 }
 
-/** 실행 기록에 찍는 글에서 검색어를 가린다. */
+/** 실행 기록에 찍는 글에서 검색어 자리를 ***로 바꾼다. */
 export function maskWords(text, keywords) {
   return String(text || '')
     .replace(/https?:\/\/[^\s|)]+/g, (u) => hideSearchWords(u, keywords))

@@ -128,7 +128,7 @@ async function main() {
     console.log(
       `  [${icon}] [${st.region}] ${st.name.padEnd(10)} | total=${String(st.count).padStart(
         3
-      )} | match=${String(st.matchedCount).padStart(2)} | ${st.durationMs}ms ${
+      )} | ${st.durationMs}ms ${
         st.error ? `| ${maskWords(st.error, DEFAULT_KEYWORDS).slice(0, 200)}` : ''
       }`
     );

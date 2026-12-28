@@ -7,7 +7,7 @@ import { isRealTitle, normalizeDate } from '../scripts/parsers.mjs';
 import { addNotice, statusRank } from '../scripts/status.mjs';
 import http from 'node:http';
 
-test('토지이음 공고 주소에 검색어가 남지 않는다', () => {
+test('토지이음 공고 주소의 검색 칸을 비운다', () => {
   const muni = { id: 'a', name: 'AA시', region: '충남' };
   for (const w of [encodeEucKrPercent('가나다'), encodeURIComponent('가나다')]) {
     const n = makeEumNotice(muni, { title: '가', date: '2026-01-02', url: `https://www.eum.go.kr/v.jsp?seq=1&zonenm=${w}&p=2` }, [], ['가나다']);
