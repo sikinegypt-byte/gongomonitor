@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { fetchPage, encodeEucKrPercent } from './http.mjs';
 import { parseNoticeTableHtml, matchKeywords } from './parsers.mjs';
 import { MUNICIPALITIES } from './municipalities.mjs';
+import { runPool } from './crawl.mjs';
 import { hideSearchWords } from './private.mjs';
 
 const EUM_LIST_URL = 'https://www.eum.go.kr/web/gs/gv/gvGosiList.jsp';
@@ -118,17 +119,6 @@ async function fetchEumQuery(params, cookies) {
   const res = await fetchPage(`${EUM_LIST_URL}?${query}`, { cookies, timeoutMs: 12000 });
   if (!res.ok) throw new Error(`HTTP ${res.statusCode}`);
   return parseNoticeTableHtml(res.html, { mode: 'generic', baseUrl: res.url });
-}
-
-async function runPool(items, concurrency, worker) {
-  let cursor = 0;
-  async function next() {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      await worker(items[idx], idx);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, next));
 }
 
 export async function fetchEumNationwideSupplement(keywords, failedMunicipalities = []) {

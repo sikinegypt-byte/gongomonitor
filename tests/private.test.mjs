@@ -8,14 +8,14 @@ import { encodeEucKrPercent } from '../scripts/http.mjs';
 
 const WORDS = ['가나다', 'aB'];
 
-test('잠근 파일에는 검색어가 보이지 않고 같은 비밀값으로만 열린다', () => {
+test('암호화한 파일은 같은 비밀값으로 열린다', () => {
   const buf = seal('{"k":"가나다"}', 's1');
   assert.equal(buf.includes(Buffer.from('가나다')), false);
   assert.equal(unseal(buf, 's1'), '{"k":"가나다"}');
   assert.throws(() => unseal(buf, 's2'));
 });
 
-test('GitHub에서 비밀값이 없으면 파일을 적지 않고 멈춘다', async () => {
+test('GitHub에서는 비밀값이 있을 때만 파일을 적는다', async () => {
   const keep = { ...process.env };
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'shard-'));
   const file = path.join(dir, 'a.json');
@@ -42,7 +42,7 @@ test('주소의 검색 칸만 비우고 나머지는 그대로 둔다', () => {
   assert.equal(h('https://a.kr/v?no=1&&t=%'), 'https://a.kr/v?no=1&&t=%');
 });
 
-test('실행 기록에서 검색어를 가린다', () => {
+test('실행 기록의 검색어 자리를 ***로 바꾼다', () => {
   const s = maskWords('HTTP 403 from https://a.kr/v?q=ab&p=1 | 검색 실패(가나다)', WORDS);
   assert.equal(/가나다|=ab/i.test(s), false);
   assert.match(s, /HTTP 403 from https:\/\/a\.kr\/v\?q=&p=1/);

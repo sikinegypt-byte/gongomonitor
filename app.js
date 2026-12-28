@@ -150,7 +150,12 @@
   }
 
   const getSources = () => state.data?.sources || [];
-  const getSource = (id) => getSources().find((s) => s.id === id);
+  let sourceMap = { list: null, byId: new Map() };
+  function getSource(id) {
+    const list = getSources();
+    if (sourceMap.list !== list) sourceMap = { list, byId: new Map(list.map((s) => [s.id, s])) };
+    return sourceMap.byId.get(id);
+  }
 
   function getRegions() {
     const listed = Array.isArray(state.data?.regions) && state.data.regions.length > 0 ? state.data.regions : DEFAULT_REGIONS;

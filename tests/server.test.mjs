@@ -18,11 +18,11 @@ const payload = {
   updatedAt: '2099-01-01T00:00:00.000Z',
   updatedAtKst: '2099. 01. 01. 09:00',
   regions: ['충남'],
-  keywords: ['비밀낱말'],
+  keywords: ['가나다'],
   summary: { okMunicipalities: 1, matchedNotices: 1 },
-  sources: [{ id: 'a', region: '충남', name: 'AA시', status: 'ok', endpoint: 'https://a.kr/', matchedCount: 1, searchChecked: true, error: '비밀낱말' }],
+  sources: [{ id: 'a', region: '충남', name: 'AA시', status: 'ok', endpoint: 'https://a.kr/', matchedCount: 1, searchChecked: true, error: '가나다' }],
   notices: [
-    notice('2', { matchedKeywords: ['비밀낱말'], viaKeywords: ['비밀낱말'] }),
+    notice('2', { matchedKeywords: ['가나다'], viaKeywords: ['가나다'] }),
     notice('1', { matchedKeywords: [] }),
   ],
 };
@@ -42,18 +42,18 @@ before(async () => {
 });
 after(() => child.kill());
 
-test('비밀값이 틀리거나 모양이 다른 자료는 받지 않는다', async () => {
+test('비밀값과 모양이 맞는 자료만 받는다', async () => {
   assert.equal((await send('{}', 'x')).status, 401);
   assert.equal((await send('{}')).status, 400);
   assert.equal((await send('깨진 글')).status, 400);
   assert.equal((await fetch(`${BASE}/api/snapshot`)).status, 401);
 });
 
-test('공개 자료에는 검색어와 검색어에 걸린 표시가 없다', async () => {
+test('화면 자료에는 정해 둔 칸만 담는다', async () => {
   assert.equal((await send(zlib.gzipSync(JSON.stringify(payload)))).status, 200);
   const res = await fetch(`${BASE}/data/notices.json`);
   const text = await res.text();
-  assert.equal(/비밀낱말|eywords|matched|searchChecked|error/.test(text), false);
+  assert.equal(/가나다|eywords|matched|searchChecked|error/.test(text), false);
   assert.deepEqual(JSON.parse(text).notices.map((n) => n.id), ['1', '2']);
   const again = await fetch(`${BASE}/data/notices.json`, { headers: { 'If-None-Match': res.headers.get('etag') } });
   assert.equal(again.status, 304);
