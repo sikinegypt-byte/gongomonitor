@@ -14,7 +14,7 @@ concurrency:
 jobs:
   crawl-mac:
     name: 수집 (보령)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     continue-on-error: true
     timeout-minutes: 5
     steps:
